@@ -189,7 +189,9 @@ export interface FighterConfig {
   pos?: Vec2;
   facing?: number;
   hp?: number;
+  maxHp?: number;
   stamina?: number;
+  maxStamina?: number;
 }
 
 export interface ActiveEffectState {

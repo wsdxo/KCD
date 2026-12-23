@@ -32,5 +32,10 @@ export const PVE_RULESET: RulesetDef = {
   ...DUEL_RULESET,
   id: 'pve',
   name: 'PVE 规则',
-  bleed: { ...DUEL_BLEED },
+  // 营地首战比决斗更宽容：更高的生命/体力、更快的体力恢复、更慢且更少的流血。
+  maxHp: 135,
+  maxStamina: 125,
+  staminaRegenPerTick: 0.5,
+  staminaRegenDelayTicks: 32,
+  bleed: { ...DUEL_BLEED, intervalTicks: 40, pulses: 3, maxStacks: 2 },
 };

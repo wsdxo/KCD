@@ -33,6 +33,16 @@ export interface RoundHudInfo {
   bestOf?: number;
 }
 
+export interface ThreatInfo {
+  lane: Lane;
+  ticks: number;
+  category: 'attack' | 'guardBreak';
+  parryable: boolean;
+  blockable: boolean;
+  blockingNow: boolean;
+  busy?: boolean;
+}
+
 interface EnemyCardRefs {
   root: HTMLElement;
   name: HTMLElement;
@@ -93,6 +103,9 @@ export class UI {
   readonly roundPips = el('round-pips');
   readonly roundSub = el('combat-sub');
   readonly stanceBar = el('stance-bar');
+  readonly threatWarning = el('threat-warning');
+  readonly threatMain = el('threat-main');
+  readonly threatHint = el('threat-hint');
   readonly trainingPanel = el('training-panel');
 
   readonly hubStatus = el('hub-status');
@@ -109,6 +122,7 @@ export class UI {
   private modalOnClose: (() => void) | null = null;
   private toastTimer = 0;
   private stanceEls: Record<Lane, HTMLElement>;
+  private threatLane: Lane | null = null;
 
   constructor() {
     const stanceRoot = this.stanceBar.querySelectorAll<HTMLElement>('.stances > div');
@@ -231,12 +245,14 @@ export class UI {
 
   setHudMode(mode: 'none' | 'world' | 'combat' | 'training' | 'online'): void {
     if (mode === 'none') {
+      this.setThreatWarning(null);
       this.hud.classList.add('hidden');
       return;
     }
     this.hud.classList.remove('hidden');
     this.hud.dataset.mode = mode;
     if (mode !== 'world') this.hidePrompt();
+    if (mode === 'world') this.setThreatWarning(null);
   }
 
   updatePlayer(info: PlayerHudInfo): void {
@@ -262,6 +278,44 @@ export class UI {
     (['left', 'top', 'right'] as const).forEach((l) => {
       this.stanceEls[l].classList.toggle('on', l === lane);
     });
+  }
+
+  setThreatWarning(info: ThreatInfo | null): void {
+    if (!info) {
+      if (!this.threatWarning.classList.contains('hidden')) this.threatWarning.classList.add('hidden');
+      if (this.threatLane) {
+        this.stanceEls[this.threatLane].classList.remove('incoming');
+        this.threatLane = null;
+      }
+      return;
+    }
+    (['left', 'top', 'right'] as const).forEach((l) => {
+      this.stanceEls[l].classList.toggle('incoming', l === info.lane);
+    });
+    this.threatLane = info.lane;
+    this.threatWarning.classList.remove('hidden');
+    this.threatWarning.classList.toggle('gb', info.category === 'guardBreak');
+    const lname = LANE_LABEL[info.lane];
+    const key = info.lane === 'left' ? '1' : info.lane === 'top' ? '2' : '3';
+    const ticks = Math.max(1, Math.ceil(info.ticks));
+    if (info.category === 'guardBreak') {
+      this.threatMain.innerHTML = `破防来袭 <span class="lane">空格闪避</span><em>${ticks}t</em>`;
+      this.threatHint.textContent = '破防不可格挡或弹反：按空格闪避（站立或攻击恢复段），或抢先攻击打断';
+    } else {
+      this.threatMain.innerHTML = `<span class="lane">${lname}段</span>来袭<em>${ticks}t</em>`;
+      const parryText = !info.parryable
+        ? ''
+        : info.ticks <= 8
+          ? ' · 右键弹反（现在！）'
+          : ' · 倒计时 ≤8 时右键弹反';
+      if (info.busy) {
+        this.threatHint.textContent = '当前动作或硬直中：按空格闪避，或提前收招';
+      } else if (info.blockingNow) {
+        this.threatHint.textContent = `已对架势：将自动格挡${parryText}`;
+      } else {
+        this.threatHint.textContent = `按 ${key} 切到「${lname}」自动格挡${parryText}`;
+      }
+    }
   }
 
   showPrompt(text: string): void {
@@ -372,7 +426,8 @@ export class UI {
       <p class="muted">接取灰栎村告示板委托后，依次处理：林地土匪营地 → 废弃修道院七锁回廊 → 前往旧竞技场（鉴律场）。烽火台与钟楼地窖是可选的知识支线。</p>
       <h3>战斗（三向架势）</h3>
       <p><span class="tag">鼠标划动 / 1 2 3</span> 切换左 / 上 / 右架势。你的架势同时是<b>攻击方向</b>与<b>被动格挡方向</b>：对方攻击命中时若你处于同一架势，会自动格挡（消耗体力）。</p>
-      <p><span class="tag">鼠标左键</span> 轻击　<span class="tag">鼠标右键</span> 重击；若敌方弹反able攻击在 0–8 tick 内命中且架势匹配，按下右键会转为<b>弹反</b>（时机准确才生效，空挥会硬直并扣体力）。</p>
+      <p><b>看屏幕下方的来袭提示</b>：它会显示来袭方向（左 / 上 / 右段）与倒计时，并高亮应切换的架势键。只要切到同方向并在站立状态，就会自动格挡。倒计时 ≤ 8 tick 时按右键可<b>弹反</b>；破防来袭会有金色提示，需按空格闪避或抢先攻击。</p>
+      <p><span class="tag">鼠标左键</span> 轻击　<span class="tag">鼠标右键</span> 重击；若敌方攻击将在 0–8 tick 内命中且架势匹配，按下右键会转为<b>弹反</b>（时机准确才生效，空挥会硬直并扣体力）。</p>
       <p><span class="tag">F</span> 破防（不可格挡/弹反，削减体力并使防御者失衡）　<span class="tag">Q</span> 佯攻（重击前摇中取消）　<span class="tag">空格</span> 闪避（仅可在站立或攻击恢复段使用，带无敌帧）</p>
       <p><span class="tag">W A S D</span> 相对目标移动　<span class="tag">Tab</span> 切换 PVE 目标。攻击命中前会进行短距离冲刺与朝向修正。</p>
       <p class="muted">连招：轻击后接轻击 / 重击可触发连段（视武器而定）；重击消耗大量体力；体力耗尽时移动变慢且无法出招或防御。流血：斩击命中轻甲会叠加流血层数，周期造成伤害。</p>

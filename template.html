@@ -141,6 +141,17 @@ button, input { font-family: inherit; }
 .stances > div.on b { color: #2a1c09; }
 .stance-key-hint { font-size: 10px; color: rgba(233, 226, 210, .45); letter-spacing: .12em; margin-top: 6px; text-shadow: 0 2px 5px #000; }
 
+#threat-warning { position: absolute; left: 50%; bottom: 128px; transform: translateX(-50%); text-align: center; padding: 8px 32px 7px; background: linear-gradient(90deg, transparent, rgba(55, 14, 12, .9) 14%, rgba(55, 14, 12, .9) 86%, transparent); border-top: 1px solid rgba(240, 104, 94, .55); border-bottom: 1px solid rgba(240, 104, 94, .55); pointer-events: none; white-space: nowrap; text-shadow: 0 2px 6px #000; z-index: 2; }
+#threat-warning .tw-main { font-size: 16px; letter-spacing: .1em; color: #ffe5cf; font-weight: 600; }
+#threat-warning .tw-main .lane { font-size: 21px; font-weight: 900; color: #ffd66e; margin: 0 4px; }
+#threat-warning .tw-main em { font-style: normal; font-family: ui-monospace, Consolas, monospace; font-size: 14px; color: #ffb38a; margin-left: 4px; }
+#threat-warning .tw-hint { font-size: 11.5px; letter-spacing: .05em; color: rgba(255, 232, 210, .88); margin-top: 2px; }
+#threat-warning.gb { background: linear-gradient(90deg, transparent, rgba(68, 42, 10, .94) 14%, rgba(68, 42, 10, .94) 86%, transparent); border-color: rgba(240, 177, 70, .68); }
+#threat-warning.gb .tw-main .lane { color: #ffd27a; }
+.stances > div.incoming { border-color: #ff9a7a; box-shadow: 0 0 18px rgba(255, 120, 90, .48); animation: incomingPulse .7s ease-in-out infinite alternate; }
+.stances > div.incoming.on { border-color: #fff3cf; box-shadow: 0 0 24px rgba(255, 214, 130, .9); animation: none; }
+@keyframes incomingPulse { from { background-color: rgba(120, 32, 26, .65); } to { background-color: rgba(170, 48, 36, .85); } }
+
 #combat-help { position: absolute; left: 22px; bottom: 24px; font-size: 11px; line-height: 1.8; color: rgba(233, 226, 210, .62); letter-spacing: .04em; text-shadow: 0 2px 6px #000; max-width: 280px; }
 #combat-help b { color: var(--gold2); font-weight: 600; }
 #world-tip { position: absolute; right: 22px; bottom: 22px; font-size: 11px; color: rgba(233, 226, 210, .55); letter-spacing: .1em; text-shadow: 0 2px 6px #000; }
@@ -296,6 +307,11 @@ button, input { font-family: inherit; }
       <div id="combat-sub"></div>
     </div>
 
+    <div id="threat-warning" class="hidden">
+      <div class="tw-main" id="threat-main"></div>
+      <div class="tw-hint" id="threat-hint"></div>
+    </div>
+
     <div id="stance-bar">
       <div class="stance-label">架势 · 格挡 / 攻击方向</div>
       <div class="stances">
@@ -309,7 +325,8 @@ button, input { font-family: inherit; }
     <div id="combat-help">
       <b>左键</b> 轻击 · <b>右键</b> 重击 / 弹反<br />
       <b>F</b> 破防 · <b>Q</b> 佯攻 · <b>空格</b> 闪避<br />
-      <b>WASD</b> 移动 · <b>Tab</b> 切换目标
+      <b>WASD</b> 移动 · <b>Tab</b> 切换目标<br />
+      看下方<b>来袭提示</b>：按 1 / 2 / 3 切同向架势自动格挡
     </div>
 
     <div id="training-panel" class="panel hidden"></div>

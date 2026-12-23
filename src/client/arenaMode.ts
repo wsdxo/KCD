@@ -27,6 +27,7 @@ import {
   combatantStatus,
   enemyCardInfo,
   handleCombatEvent,
+  pickIncomingThreat,
   type FeedbackCtx,
 } from './combatFeedback.ts';
 
@@ -657,6 +658,25 @@ export class ArenaMode {
     }
     const p1 = sim.getCombatant('p1')!;
     const p2 = sim.getCombatant('p2')!;
+    if (sim.state.roundOver) {
+      this.ui.setThreatWarning(null);
+    } else {
+      const incoming = pickIncomingThreat([p2], p1, sim);
+      if (incoming) {
+        const canAct = !p1.currentAction && !p1.stun && sim.state.tick >= p1.exhaustedUntilTick;
+        this.ui.setThreatWarning({
+          lane: incoming.lane,
+          ticks: incoming.ticks,
+          category: incoming.category,
+          parryable: incoming.parryable,
+          blockable: incoming.blockable,
+          blockingNow: canAct && p1.stance === incoming.lane,
+          busy: !canAct,
+        });
+      } else {
+        this.ui.setThreatWarning(null);
+      }
+    }
     this.trainingModels.get('p1')?.updateCombat(p1, sim, this.zero, dt, time);
     this.trainingModels.get('p2')?.updateCombat(p2, sim, this.zero, dt, time);
     this.arena.update(time, dt);
@@ -1036,6 +1056,7 @@ export class ArenaMode {
     this.onlineResultShown = true;
     this.onlineStatus = 'ended';
     this.onlineMatchOver = true;
+    this.ui.setThreatWarning(null);
     const win = this.onlineWinnerId === this.onlineYou;
     if (win) this.progress.stats.pvpWins += 1;
     else this.progress.stats.pvpLosses += 1;
@@ -1148,6 +1169,25 @@ export class ArenaMode {
     const look =
       this.onlineYou === 'p1' ? new THREE.Vector3(0.15, 1.12, 0) : new THREE.Vector3(-0.15, 1.12, 0);
     this.applyArenaCamera(dt, desired, look);
+    if (this.onlineStatus === 'playing' && !this.onlineMatchOver && !this.onlineResultShown) {
+      const incoming = pickIncomingThreat([opp], local, sim);
+      if (incoming) {
+        const canAct = !local.currentAction && !local.stun && sim.state.tick >= local.exhaustedUntilTick;
+        this.ui.setThreatWarning({
+          lane: incoming.lane,
+          ticks: incoming.ticks,
+          category: incoming.category,
+          parryable: incoming.parryable,
+          blockable: incoming.blockable,
+          blockingNow: canAct && this.combatInput.stance === incoming.lane,
+          busy: !canAct,
+        });
+      } else {
+        this.ui.setThreatWarning(null);
+      }
+    } else {
+      this.ui.setThreatWarning(null);
+    }
     this.ui.updatePlayer({
       name: '归序者',
       loadout: `${this.kitName(this.onlineYourKit)} · 轻甲`,

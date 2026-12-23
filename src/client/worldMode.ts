@@ -19,6 +19,7 @@ import {
   combatantStatus,
   enemyCardInfo,
   handleCombatEvent,
+  pickIncomingThreat,
   type FeedbackCtx,
 } from './combatFeedback.ts';
 import {
@@ -797,26 +798,28 @@ export class WorldMode {
       owner === 'p2'
         ? {
             ...base,
-            aggression: 0.62,
-            guardSkill: 0.68,
-            parrySkill: 0.15,
-            dodgeSkill: 0.12,
-            guardBreakSkill: 0.18,
-            feintSkill: 0.14,
-            comboSkill: 0.4,
-            reactionTicks: 16,
+            // 第一位营地守卫：给新玩家读招与反击留出空间。
+            aggression: 0.34,
+            guardSkill: 0.28,
+            parrySkill: 0,
+            dodgeSkill: 0,
+            guardBreakSkill: 0,
+            feintSkill: 0,
+            comboSkill: 0.1,
+            reactionTicks: 15,
             seed: 11,
           }
         : {
             ...base,
-            aggression: 0.58,
-            guardSkill: 0.88,
-            parrySkill: 0.1,
-            dodgeSkill: 0.04,
-            guardBreakSkill: 0.45,
-            feintSkill: 0.05,
-            comboSkill: 0.18,
-            reactionTicks: 17,
+            // 锤盾卫稍硬，但仍保留低概率破防作为读招教学。
+            aggression: 0.4,
+            guardSkill: 0.38,
+            parrySkill: 0,
+            dodgeSkill: 0,
+            guardBreakSkill: 0.04,
+            feintSkill: 0,
+            comboSkill: 0.1,
+            reactionTicks: 16,
             seed: 23,
           };
     return new DuelAI(owner, 'p1', cfg, {
@@ -847,6 +850,10 @@ export class WorldMode {
           armorId: p1Armor,
           pos: { x: 0, z: 4.0 },
           facing: Math.PI,
+          hp: 135,
+          maxHp: 135,
+          stamina: 125,
+          maxStamina: 125,
         },
         {
           id: 'p2',
@@ -855,6 +862,10 @@ export class WorldMode {
           armorId: enemyArmor,
           pos: { ...CAMP_ENEMIES[0].simPos },
           facing: 0,
+          hp: 82,
+          maxHp: 82,
+          stamina: 70,
+          maxStamina: 70,
         },
         {
           id: 'p3',
@@ -863,6 +874,10 @@ export class WorldMode {
           armorId: enemyArmor,
           pos: { ...CAMP_ENEMIES[1].simPos },
           facing: 0,
+          hp: 92,
+          maxHp: 92,
+          stamina: 70,
+          maxStamina: 70,
         },
       ],
     });
@@ -871,7 +886,7 @@ export class WorldMode {
     this.ais.set('p2', this.makeBanditAI('p2'));
     this.ais.set('p3', this.makeBanditAI('p3'));
     this.tokenHolder = 'p2';
-    this.nextTokenSwitchTick = 85;
+    this.nextTokenSwitchTick = 120;
     this.lockedTargetId = 'p2';
 
     this.combatModels.clear();
@@ -898,7 +913,7 @@ export class WorldMode {
     this.camera.fov = 56;
     this.camera.updateProjectionMatrix();
     this.audio.play('ui', 0.8);
-    this.ui.toast('营地遭遇战 · 两名土匪守卫');
+    this.ui.toast('营地遭遇战 · 看下方来袭提示：切同向架势格挡', 3200);
   }
 
   private pickTarget(sim: CombatSim): CombatantState | null {
@@ -927,7 +942,7 @@ export class WorldMode {
     } else if (alt?.alive) {
       this.tokenHolder = other;
     }
-    this.nextTokenSwitchTick = tick + 95 + Math.floor(Math.random() * 45);
+    this.nextTokenSwitchTick = tick + 155 + Math.floor(Math.random() * 60);
   }
 
   private updateCombat(dt: number, time: number): void {
@@ -1018,6 +1033,26 @@ export class WorldMode {
       this.combatCamLook.z + (Math.random() - 0.5) * sh * 0.6,
     );
 
+    if (sim.state.roundOver) {
+      this.ui.setThreatWarning(null);
+    } else {
+      const incoming = pickIncomingThreat([p2, p3], p1, sim);
+      if (incoming) {
+        const canAct = !p1.currentAction && !p1.stun && sim.state.tick >= p1.exhaustedUntilTick;
+        this.ui.setThreatWarning({
+          lane: incoming.lane,
+          ticks: incoming.ticks,
+          category: incoming.category,
+          parryable: incoming.parryable,
+          blockable: incoming.blockable,
+          blockingNow: canAct && p1.stance === incoming.lane,
+          busy: !canAct,
+        });
+      } else {
+        this.ui.setThreatWarning(null);
+      }
+    }
+
     // HUD.
     this.ui.updatePlayer({
       name: '归序者',
@@ -1074,6 +1109,7 @@ export class WorldMode {
 
   private resolveCombat(): void {
     this.combatResolved = true;
+    this.ui.setThreatWarning(null);
     const result = this.combatResult ?? 'lose';
     this.sim = null;
     this.ais.clear();

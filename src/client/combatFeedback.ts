@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import type { CombatantState, SimEvent } from '../data/combatTypes.ts';
+import type { CombatantState, Lane, SimEvent } from '../data/combatTypes.ts';
 import type { CombatSim } from '../sim/combatSim.ts';
 import type { CombatFX } from './effects.ts';
 import type { Sfx } from './audio.ts';
@@ -18,6 +18,64 @@ export interface FeedbackCtx {
   localId: string;
   models: Map<string, KnightModel>;
   shake?: (amount: number) => void;
+}
+
+export interface IncomingThreat {
+  fromId: string;
+  abilityId: string;
+  category: 'attack' | 'guardBreak';
+  lane: Lane;
+  ticks: number;
+  parryable: boolean;
+  blockable: boolean;
+}
+
+/**
+ * Inspect an attacker's current action and return the next pending hit window
+ * (mirrors the timing logic used by the AI so the HUD warning is authoritative).
+ */
+export function getIncomingThreat(
+  attacker: CombatantState | undefined,
+  defender: CombatantState | undefined,
+  sim: CombatSim,
+): IncomingThreat | null {
+  if (!attacker || !defender || !attacker.alive || !defender.alive) return null;
+  const rt = attacker.currentAction;
+  if (!rt || (rt.category !== 'attack' && rt.category !== 'guardBreak')) return null;
+  const kit = sim.kits[attacker.kitId];
+  if (!kit) return null;
+  const ability = kit.abilities.find((a) => a.id === rt.abilityId);
+  if (!ability) return null;
+  const action = kit.actions.find((a) => a.id === ability.action);
+  if (!action) return null;
+  const effectiveAge = sim.state.tick - rt.startTick + rt.skipTicks;
+  for (let i = rt.hitTicksResolved; i < action.hitTicks.length; i++) {
+    const remaining = action.hitTicks[i]! - effectiveAge;
+    if (remaining < 0) continue;
+    return {
+      fromId: attacker.id,
+      abilityId: rt.abilityId,
+      category: rt.category,
+      lane: rt.lane,
+      ticks: remaining,
+      parryable: !!action.guard?.parryable,
+      blockable: !!action.guard?.blockable,
+    };
+  }
+  return null;
+}
+
+export function pickIncomingThreat(
+  attackers: readonly (CombatantState | undefined)[],
+  defender: CombatantState | undefined,
+  sim: CombatSim,
+): IncomingThreat | null {
+  let best: IncomingThreat | null = null;
+  for (const a of attackers) {
+    const t = getIncomingThreat(a, defender, sim);
+    if (t && (!best || t.ticks < best.ticks)) best = t;
+  }
+  return best;
 }
 
 const STUN_LABEL: Record<string, string> = {
