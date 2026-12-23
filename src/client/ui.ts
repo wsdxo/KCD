@@ -36,6 +36,8 @@ export interface RoundHudInfo {
 export interface ThreatInfo {
   lane: Lane;
   ticks: number;
+  /** 0 at attack start → 1 when the pending hit lands (drives the countdown bar). */
+  progress: number;
   category: 'attack' | 'guardBreak';
   parryable: boolean;
   blockable: boolean;
@@ -65,6 +67,7 @@ function pct(v: number, max: number): string {
 }
 
 const LANE_LABEL: Record<Lane, string> = { left: '左', top: '上', right: '右' };
+const LANE_GLYPH: Record<Lane, string> = { left: '◀', top: '▲', right: '▶' };
 
 export class UI {
   readonly title = el('title');
@@ -104,8 +107,15 @@ export class UI {
   readonly roundSub = el('combat-sub');
   readonly stanceBar = el('stance-bar');
   readonly threatWarning = el('threat-warning');
+  readonly threatArrow = el('threat-arrow');
   readonly threatMain = el('threat-main');
   readonly threatHint = el('threat-hint');
+  readonly threatTicks = el('threat-ticks');
+  readonly threatBar = el('threat-bar');
+  readonly threatMarker = el('threat-marker');
+  readonly tmArrow = el('tm-arrow');
+  readonly tmLane = el('tm-lane');
+  readonly tmTicks = el('tm-ticks');
   readonly trainingPanel = el('training-panel');
 
   readonly hubStatus = el('hub-status');
@@ -283,6 +293,7 @@ export class UI {
   setThreatWarning(info: ThreatInfo | null): void {
     if (!info) {
       if (!this.threatWarning.classList.contains('hidden')) this.threatWarning.classList.add('hidden');
+      this.hideThreatMarker();
       if (this.threatLane) {
         this.stanceEls[this.threatLane].classList.remove('incoming');
         this.threatLane = null;
@@ -295,27 +306,66 @@ export class UI {
     this.threatLane = info.lane;
     this.threatWarning.classList.remove('hidden');
     this.threatWarning.classList.toggle('gb', info.category === 'guardBreak');
+    const urgent = info.category === 'guardBreak' ? info.ticks <= 6 : info.ticks <= 8;
+    this.threatWarning.classList.toggle('urgent', urgent);
     const lname = LANE_LABEL[info.lane];
     const key = info.lane === 'left' ? '1' : info.lane === 'top' ? '2' : '3';
     const ticks = Math.max(1, Math.ceil(info.ticks));
     if (info.category === 'guardBreak') {
-      this.threatMain.innerHTML = `破防来袭 <span class="lane">空格闪避</span><em>${ticks}t</em>`;
-      this.threatHint.textContent = '破防不可格挡或弹反：按空格闪避（站立或攻击恢复段），或抢先攻击打断';
+      this.threatArrow.textContent = '⚠';
+      this.threatMain.textContent = '破防来袭';
+      this.threatHint.textContent = '不可格挡：倒计时 ≤4t 按 空格 闪避，或抢先攻击';
     } else {
-      this.threatMain.innerHTML = `<span class="lane">${lname}段</span>来袭<em>${ticks}t</em>`;
+      this.threatArrow.textContent = LANE_GLYPH[info.lane];
+      this.threatMain.textContent = `${lname}段来袭`;
       const parryText = !info.parryable
         ? ''
         : info.ticks <= 8
-          ? ' · 右键/K 弹反（现在！）'
-          : ' · 倒计时 ≤8 时右键/K 弹反';
+          ? ' · 右键/K 弹反！'
+          : ' · ≤8t 右键/K 弹反';
       if (info.busy) {
-        this.threatHint.textContent = '当前动作或硬直中：按空格闪避，或提前收招';
+        this.threatHint.textContent = '动作/硬直中：按空格闪避 · 提前收招';
       } else if (info.blockingNow) {
-        this.threatHint.textContent = `已对架势：将自动格挡${parryText}`;
+        this.threatHint.textContent = `已对上「${lname}」架势：将自动格挡${parryText}`;
       } else {
         this.threatHint.textContent = `按 ${key} 切到「${lname}」自动格挡${parryText}`;
       }
     }
+    this.threatTicks.textContent = String(ticks);
+    this.threatBar.style.width = `${Math.max(0, Math.min(100, (1 - info.progress) * 100)).toFixed(1)}%`;
+  }
+
+  hideThreatMarker(): void {
+    if (!this.threatMarker.classList.contains('hidden')) this.threatMarker.classList.add('hidden');
+  }
+
+  /** Project the attacking enemy into screen space and show a large lane glyph above their head. */
+  setWorldThreatMarker(
+    world: THREE.Vector3 | null,
+    camera: THREE.Camera,
+    info: { lane: Lane; ticks: number; category: 'attack' | 'guardBreak' } | null,
+  ): void {
+    if (!world || !info) {
+      this.hideThreatMarker();
+      return;
+    }
+    const v = world.clone().project(camera);
+    const w = this.hud.clientWidth || window.innerWidth;
+    const h = this.hud.clientHeight || window.innerHeight;
+    if (v.z < -1 || v.z > 1) {
+      this.hideThreatMarker();
+      return;
+    }
+    const x = Math.max(76, Math.min(w - 76, (v.x * 0.5 + 0.5) * w));
+    const y = Math.max(96, Math.min(h - 188, (-v.y * 0.5 + 0.5) * h));
+    this.threatMarker.style.left = `${x.toFixed(1)}px`;
+    this.threatMarker.style.top = `${y.toFixed(1)}px`;
+    const gb = info.category === 'guardBreak';
+    this.threatMarker.classList.toggle('gb', gb);
+    this.tmArrow.textContent = gb ? '⚠' : LANE_GLYPH[info.lane];
+    this.tmLane.textContent = gb ? '空格闪避' : `${LANE_LABEL[info.lane]}段`;
+    this.tmTicks.textContent = `${Math.max(1, Math.ceil(info.ticks))}t`;
+    this.threatMarker.classList.remove('hidden');
   }
 
   showPrompt(text: string): void {
@@ -426,7 +476,7 @@ export class UI {
       <p class="muted">接取灰栎村告示板委托后，依次处理：林地土匪营地 → 废弃修道院七锁回廊 → 前往旧竞技场（鉴律场）。烽火台与钟楼地窖是可选的知识支线。</p>
       <h3>战斗（三向架势）</h3>
       <p><span class="tag">鼠标划动 / 1 2 3</span> 切换左 / 上 / 右架势。你的架势同时是<b>攻击方向</b>与<b>被动格挡方向</b>：对方攻击命中时若你处于同一架势，会自动格挡（消耗体力）。</p>
-      <p><b>看屏幕下方的来袭提示</b>：它会显示来袭方向（左 / 上 / 右段）与倒计时，并高亮应切换的架势键。只要切到同方向并在站立状态，就会自动格挡。倒计时 ≤ 8 tick 时按右键或 K 可<b>弹反</b>；破防来袭会有金色提示，需按空格闪避或抢先攻击。</p>
+      <p><b>看屏幕下方的大箭头与倒计时条</b>：<span class="tag">◀ 左</span>按 1、<span class="tag">▲ 上</span>按 2、<span class="tag">▶ 右</span>按 3；敌人头顶也会显示对应方向标记，对应架势键会闪烁。只要切到同方向并在站立状态，就会自动格挡。倒计时 ≤ 8 tick 时按右键或 K 可<b>弹反</b>；金色「⚠ 破防来袭」需按空格闪避或抢先攻击。营地敌人的前摇额外 +12 tick（约多 0.2 秒），方便看清后再反应；在线与大师陪练保持标准速度。</p>
       <p><span class="tag">鼠标左键 / J</span> 轻击　<span class="tag">鼠标右键 / K</span> 重击；若敌方攻击将在 0–8 tick 内命中且架势匹配，按下右键或 K 会转为<b>弹反</b>（时机准确才生效，空挥会硬直并扣体力）。</p>
       <p><b>推荐键盘战斗</b>：<span class="tag">1 / 2 / 3</span> 切架势、<span class="tag">J</span> 轻击、<span class="tag">K</span> 重击/弹反、<span class="tag">F</span> 破防、<span class="tag">Q</span> 佯攻、<span class="tag">空格</span> 闪避。若浏览器或扩展启用了“按住右键拖动”的鼠标手势（后退/关闭/刷新），全程用键盘即可完全避开；游戏已屏蔽右键菜单、在战斗中自动锁定鼠标并拦截误触发的后退。</p>
       <p><span class="tag">F</span> 破防（不可格挡/弹反，削减体力并使防御者失衡）　<span class="tag">Q</span> 佯攻（重击前摇中取消）　<span class="tag">空格</span> 闪避（仅可在站立或攻击恢复段使用，带无敌帧）</p>

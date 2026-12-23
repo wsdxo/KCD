@@ -81,7 +81,7 @@ button, input { font-family: inherit; }
 
 /* ---------- HUD ---------- */
 #hud { position: absolute; inset: 0; z-index: 20; pointer-events: none; }
-#hud[data-mode="world"] #enemy-list, #hud[data-mode="world"] #stance-bar, #hud[data-mode="world"] #combat-help, #hud[data-mode="world"] #round-box { display: none; }
+#hud[data-mode="world"] #enemy-list, #hud[data-mode="world"] #stance-bar, #hud[data-mode="world"] #combat-help, #hud[data-mode="world"] #round-box, #hud[data-mode="world"] #threat-warning, #hud[data-mode="world"] #threat-marker { display: none; }
 #hud[data-mode="combat"] #quest-box, #hud[data-mode="combat"] #world-tip, #hud[data-mode="combat"] #compass-box { display: none; }
 #hud[data-mode="training"] #round-box, #hud[data-mode="training"] #quest-box, #hud[data-mode="training"] #world-tip, #hud[data-mode="training"] #compass-box { display: none; }
 #hud[data-mode="online"] #quest-box, #hud[data-mode="online"] #world-tip, #hud[data-mode="online"] #compass-box, #hud[data-mode="online"] #training-panel { display: none; }
@@ -133,21 +133,40 @@ button, input { font-family: inherit; }
 
 #stance-bar { position: absolute; left: 50%; bottom: 24px; transform: translateX(-50%); text-align: center; }
 .stance-label { font-size: 11px; letter-spacing: .24em; color: var(--dim); margin-bottom: 6px; text-shadow: 0 2px 6px #000; }
-.stances { display: flex; gap: 10px; justify-content: center; }
-.stances > div { width: 60px; height: 46px; transform: skewX(-12deg); border: 1px solid rgba(233, 226, 210, .26); background: rgba(10, 13, 20, .72); display: flex; align-items: center; justify-content: center; gap: 5px; transition: all .12s; }
+.stances { display: flex; gap: 8px; justify-content: center; }
+.stances > div { width: 78px; height: 48px; transform: skewX(-12deg); border: 1px solid rgba(233, 226, 210, .26); background: rgba(10, 13, 20, .72); display: flex; align-items: center; justify-content: center; gap: 4px; transition: all .12s; }
 .stances > div b { font-size: 11px; color: var(--dim); font-weight: 600; }
 .stances > div span { font-family: var(--serif); font-size: 19px; font-weight: 900; transform: skewX(12deg); }
+.stances > div[data-lane="left"] span::before { content: '◀ '; }
+.stances > div[data-lane="top"] span::before { content: '▲ '; }
+.stances > div[data-lane="right"] span::before { content: '▶ '; }
 .stances > div.on { background: linear-gradient(180deg, rgba(214, 171, 91, .95), rgba(165, 121, 52, .9)); border-color: #ffe6b0; color: #1a1309; box-shadow: 0 0 20px rgba(214, 171, 91, .34); }
 .stances > div.on b { color: #2a1c09; }
 .stance-key-hint { font-size: 10px; color: rgba(233, 226, 210, .45); letter-spacing: .12em; margin-top: 6px; text-shadow: 0 2px 5px #000; }
 
-#threat-warning { position: absolute; left: 50%; bottom: 128px; transform: translateX(-50%); text-align: center; padding: 8px 32px 7px; background: linear-gradient(90deg, transparent, rgba(55, 14, 12, .9) 14%, rgba(55, 14, 12, .9) 86%, transparent); border-top: 1px solid rgba(240, 104, 94, .55); border-bottom: 1px solid rgba(240, 104, 94, .55); pointer-events: none; white-space: nowrap; text-shadow: 0 2px 6px #000; z-index: 2; }
-#threat-warning .tw-main { font-size: 16px; letter-spacing: .1em; color: #ffe5cf; font-weight: 600; }
-#threat-warning .tw-main .lane { font-size: 21px; font-weight: 900; color: #ffd66e; margin: 0 4px; }
-#threat-warning .tw-main em { font-style: normal; font-family: ui-monospace, Consolas, monospace; font-size: 14px; color: #ffb38a; margin-left: 4px; }
-#threat-warning .tw-hint { font-size: 11.5px; letter-spacing: .05em; color: rgba(255, 232, 210, .88); margin-top: 2px; }
-#threat-warning.gb { background: linear-gradient(90deg, transparent, rgba(68, 42, 10, .94) 14%, rgba(68, 42, 10, .94) 86%, transparent); border-color: rgba(240, 177, 70, .68); }
-#threat-warning.gb .tw-main .lane { color: #ffd27a; }
+#threat-warning { position: absolute; left: 50%; bottom: 126px; transform: translateX(-50%); width: min(470px, 86vw); padding: 10px 16px 10px; background: linear-gradient(180deg, rgba(32, 12, 12, .96), rgba(18, 8, 8, .94)); border: 2px solid rgba(255, 124, 96, .85); border-radius: 6px; box-shadow: 0 0 30px rgba(255, 80, 50, .36), 0 8px 26px rgba(0, 0, 0, .6); pointer-events: none; text-shadow: 0 2px 6px #000; z-index: 4; }
+#threat-warning .tw-main { display: flex; align-items: center; gap: 13px; }
+#threat-warning .tw-arrow { flex: none; width: 64px; height: 58px; display: grid; place-items: center; font-size: 44px; line-height: 1; font-weight: 900; color: #ffe6a8; background: rgba(255, 110, 70, .2); border: 1px solid rgba(255, 166, 120, .55); border-radius: 6px; animation: threatPulse .55s ease-in-out infinite alternate; }
+#threat-warning .tw-text { flex: 1; min-width: 0; text-align: left; }
+#threat-warning .tw-lane { font-size: 25px; font-weight: 900; letter-spacing: .12em; color: #fff0dc; line-height: 1.15; white-space: nowrap; }
+#threat-warning .tw-hint { font-size: 13px; letter-spacing: .02em; color: rgba(255, 236, 218, .93); margin-top: 4px; line-height: 1.35; }
+#threat-warning .tw-time { flex: none; text-align: right; min-width: 58px; }
+#threat-warning .tw-time b { display: block; font-family: ui-monospace, Consolas, monospace; font-size: 31px; line-height: 1; color: #ffd66e; }
+#threat-warning .tw-time small { font-size: 9.5px; letter-spacing: .16em; color: rgba(255, 225, 200, .65); text-transform: uppercase; }
+#threat-warning .tw-bar { height: 8px; margin-top: 9px; background: rgba(255, 255, 255, .12); overflow: hidden; border-radius: 2px; }
+#threat-warning .tw-bar i { display: block; height: 100%; width: 100%; background: linear-gradient(90deg, #ffe08a, #ff855f); transition: width .05s linear; }
+#threat-warning.urgent { border-color: #ffcf73; box-shadow: 0 0 36px rgba(255, 150, 60, .58), 0 8px 26px rgba(0, 0, 0, .6); }
+#threat-warning.urgent .tw-arrow { color: #fff; background: rgba(255, 150, 60, .38); border-color: #ffe08a; animation-duration: .28s; }
+#threat-warning.gb { background: linear-gradient(180deg, rgba(38, 25, 8, .97), rgba(20, 13, 4, .95)); border-color: #ffc04d; box-shadow: 0 0 30px rgba(255, 170, 50, .4), 0 8px 26px rgba(0, 0, 0, .6); }
+#threat-warning.gb .tw-arrow { color: #1a1206; background: #ffc95f; border-color: #fff0c0; animation-duration: .4s; }
+#threat-warning.gb .tw-bar i { background: linear-gradient(90deg, #ffe08a, #ffb347); }
+@keyframes threatPulse { from { transform: scale(.96); filter: brightness(.95); } to { transform: scale(1.06); filter: brightness(1.18); } }
+#threat-marker { position: absolute; z-index: 5; transform: translate(-50%, -100%); display: flex; align-items: center; gap: 6px; padding: 4px 10px 5px; background: rgba(34, 10, 10, .92); border: 2px solid #ff8f70; border-radius: 4px; color: #fff2df; pointer-events: none; white-space: nowrap; box-shadow: 0 0 22px rgba(255, 80, 50, .52); text-shadow: 0 2px 5px #000; }
+#threat-marker .tm-arrow { font-size: 27px; line-height: 1; color: #ffe08a; font-weight: 900; }
+#threat-marker .tm-lane { font-size: 17px; font-weight: 800; letter-spacing: .08em; }
+#threat-marker .tm-ticks { font-family: ui-monospace, Consolas, monospace; font-size: 13px; color: #ffc198; }
+#threat-marker.gb { border-color: #ffc04d; background: rgba(42, 26, 6, .94); box-shadow: 0 0 22px rgba(255, 170, 50, .52); }
+#threat-marker.gb .tm-arrow { color: #ffd77a; }
 .stances > div.incoming { border-color: #ff9a7a; box-shadow: 0 0 18px rgba(255, 120, 90, .48); animation: incomingPulse .7s ease-in-out infinite alternate; }
 .stances > div.incoming.on { border-color: #fff3cf; box-shadow: 0 0 24px rgba(255, 214, 130, .9); animation: none; }
 @keyframes incomingPulse { from { background-color: rgba(120, 32, 26, .65); } to { background-color: rgba(170, 48, 36, .85); } }
@@ -308,8 +327,20 @@ button, input { font-family: inherit; }
     </div>
 
     <div id="threat-warning" class="hidden">
-      <div class="tw-main" id="threat-main"></div>
-      <div class="tw-hint" id="threat-hint"></div>
+      <div class="tw-main">
+        <div class="tw-arrow" id="threat-arrow">◀</div>
+        <div class="tw-text">
+          <div class="tw-lane" id="threat-main"></div>
+          <div class="tw-hint" id="threat-hint"></div>
+        </div>
+        <div class="tw-time"><b id="threat-ticks">0</b><small>tick</small></div>
+      </div>
+      <div class="tw-bar"><i id="threat-bar"></i></div>
+    </div>
+    <div id="threat-marker" class="hidden">
+      <span class="tm-arrow" id="tm-arrow">◀</span>
+      <span class="tm-lane" id="tm-lane">左段</span>
+      <span class="tm-ticks" id="tm-ticks">0t</span>
     </div>
 
     <div id="stance-bar">

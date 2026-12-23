@@ -26,6 +26,8 @@ export interface IncomingThreat {
   category: 'attack' | 'guardBreak';
   lane: Lane;
   ticks: number;
+  /** 0 at attack start → 1 at the moment the pending hit lands. */
+  progress: number;
   parryable: boolean;
   blockable: boolean;
 }
@@ -52,12 +54,14 @@ export function getIncomingThreat(
   for (let i = rt.hitTicksResolved; i < action.hitTicks.length; i++) {
     const remaining = action.hitTicks[i]! - effectiveAge;
     if (remaining < 0) continue;
+    const initial = Math.max(1, action.hitTicks[i]! - rt.skipTicks);
     return {
       fromId: attacker.id,
       abilityId: rt.abilityId,
       category: rt.category,
       lane: rt.lane,
       ticks: remaining,
+      progress: Math.max(0, Math.min(1, 1 - remaining / initial)),
       parryable: !!action.guard?.parryable,
       blockable: !!action.guard?.blockable,
     };
@@ -104,7 +108,7 @@ export function combatantStatus(c: CombatantState, sim: CombatSim, isLocal = fal
     const cat = c.currentAction.category;
     const label =
       cat === 'attack'
-        ? `${c.kitId === 'maceshield' ? '锤击' : '挥剑'}`
+        ? `${c.kitId.includes('maceshield') ? '锤击' : '挥剑'}`
         : cat === 'parry'
           ? '弹反架势'
           : cat === 'guardBreak'

@@ -687,12 +687,18 @@ export class ArenaMode {
         this.ui.setThreatWarning({
           lane: incoming.lane,
           ticks: incoming.ticks,
+          progress: incoming.progress,
           category: incoming.category,
           parryable: incoming.parryable,
           blockable: incoming.blockable,
           blockingNow: canAct && p1.stance === incoming.lane,
           busy: !canAct,
         });
+        this.ui.setWorldThreatMarker(
+          new THREE.Vector3(p2.pos.x, 2.65, p2.pos.z),
+          this.camera,
+          { lane: incoming.lane, ticks: incoming.ticks, category: incoming.category },
+        );
       } else {
         this.ui.setThreatWarning(null);
       }
@@ -1196,12 +1202,18 @@ export class ArenaMode {
         this.ui.setThreatWarning({
           lane: incoming.lane,
           ticks: incoming.ticks,
+          progress: incoming.progress,
           category: incoming.category,
           parryable: incoming.parryable,
           blockable: incoming.blockable,
           blockingNow: canAct && this.combatInput.stance === incoming.lane,
           busy: !canAct,
         });
+        this.ui.setWorldThreatMarker(
+          new THREE.Vector3(opp.pos.x, 2.65, opp.pos.z),
+          this.camera,
+          { lane: incoming.lane, ticks: incoming.ticks, category: incoming.category },
+        );
       } else {
         this.ui.setThreatWarning(null);
       }

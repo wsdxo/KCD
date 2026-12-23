@@ -1,10 +1,11 @@
 import * as THREE from 'three';
-import type { CombatantState, InputCommand, SimEvent } from '../data/combatTypes.ts';
+import type { CombatantState, InputCommand, SimEvent, WeaponKitDef } from '../data/combatTypes.ts';
 import type { PoiDef, WorldLayoutDef, InteractableDef, PoiKind, InteractableKind } from '../data/world.ts';
 import { interactableWorldPos } from '../data/world.ts';
 import { RULESETS } from '../data/index.ts';
 import { CombatSim } from '../sim/combatSim.ts';
 import { DuelAI, aiConfigFromPreset, type DuelAIConfig } from '../sim/ai.ts';
+import { makeTelegraphedKit, PVE_ENEMY_WINDUP_EXTRA } from '../sim/telegraph.ts';
 import { buildWorldScene, type WorldSceneHandle } from './scenes.ts';
 import { CombatFX } from './effects.ts';
 import { KnightModel, KNIGHT_PALETTES } from './knight.ts';
@@ -802,26 +803,26 @@ export class WorldMode {
         ? {
             ...base,
             // 第一位营地守卫：给新玩家读招与反击留出空间。
-            aggression: 0.34,
-            guardSkill: 0.28,
-            parrySkill: 0,
+            aggression: 0.42,
+            guardSkill: 0.52,
+            parrySkill: 0.02,
             dodgeSkill: 0,
             guardBreakSkill: 0,
             feintSkill: 0,
-            comboSkill: 0.1,
+            comboSkill: 0.12,
             reactionTicks: 15,
             seed: 11,
           }
         : {
             ...base,
             // 锤盾卫稍硬，但仍保留低概率破防作为读招教学。
-            aggression: 0.4,
-            guardSkill: 0.38,
-            parrySkill: 0,
+            aggression: 0.46,
+            guardSkill: 0.64,
+            parrySkill: 0.01,
             dodgeSkill: 0,
             guardBreakSkill: 0.04,
             feintSkill: 0,
-            comboSkill: 0.1,
+            comboSkill: 0.12,
             reactionTicks: 16,
             seed: 23,
           };
@@ -837,14 +838,21 @@ export class WorldMode {
 
     const p1Kit = this.resolvedKit();
     const p1Armor = this.resolvedArmor();
-    const p2Kit = this.resolveEnemyKit('longsword', 0);
-    const p3Kit = this.resolveEnemyKit('maceshield', 1);
+    const p2BaseKit = this.resolveEnemyKit('longsword', 0);
+    const p3BaseKit = this.resolveEnemyKit('maceshield', 1);
+    const p2Kit = `pve_${p2BaseKit}`;
+    const p3Kit = `pve_${p3BaseKit}`;
+    const pveKits: Record<string, WeaponKitDef> = { ...this.content.kits };
+    pveKits[p2Kit] = makeTelegraphedKit(this.content.kits[p2BaseKit]!, p2Kit, PVE_ENEMY_WINDUP_EXTRA);
+    if (!pveKits[p3Kit]) {
+      pveKits[p3Kit] = makeTelegraphedKit(this.content.kits[p3BaseKit]!, p3Kit, PVE_ENEMY_WINDUP_EXTRA);
+    }
     const enemyArmor = this.resolveEnemyArmor();
 
     const ruleset = { ...RULESETS.pve, name: '林地遭遇战', arenaRadius: PVE_ARENA_RADIUS };
     this.sim = new CombatSim({
       ruleset,
-      content: this.content,
+      content: { kits: pveKits, armors: this.content.armors },
       fighters: [
         {
           id: 'p1',
@@ -865,8 +873,8 @@ export class WorldMode {
           armorId: enemyArmor,
           pos: { ...CAMP_ENEMIES[0].simPos },
           facing: 0,
-          hp: 82,
-          maxHp: 82,
+          hp: 84,
+          maxHp: 84,
           stamina: 70,
           maxStamina: 70,
         },
@@ -877,8 +885,8 @@ export class WorldMode {
           armorId: enemyArmor,
           pos: { ...CAMP_ENEMIES[1].simPos },
           facing: 0,
-          hp: 92,
-          maxHp: 92,
+          hp: 94,
+          maxHp: 94,
           stamina: 70,
           maxStamina: 70,
         },
@@ -945,7 +953,7 @@ export class WorldMode {
     } else if (alt?.alive) {
       this.tokenHolder = other;
     }
-    this.nextTokenSwitchTick = tick + 155 + Math.floor(Math.random() * 60);
+    this.nextTokenSwitchTick = tick + 145 + Math.floor(Math.random() * 60);
   }
 
   private updateCombat(dt: number, time: number): void {
@@ -1045,12 +1053,25 @@ export class WorldMode {
         this.ui.setThreatWarning({
           lane: incoming.lane,
           ticks: incoming.ticks,
+          progress: incoming.progress,
           category: incoming.category,
           parryable: incoming.parryable,
           blockable: incoming.blockable,
           blockingNow: canAct && p1.stance === incoming.lane,
           busy: !canAct,
         });
+        const attackerC = incoming.fromId === 'p2' ? p2 : incoming.fromId === 'p3' ? p3 : null;
+        if (attackerC) {
+          this.ui.setWorldThreatMarker(
+            new THREE.Vector3(
+              this.combatCenter.x + attackerC.pos.x,
+              2.65,
+              this.combatCenter.z + attackerC.pos.z,
+            ),
+            this.camera,
+            { lane: incoming.lane, ticks: incoming.ticks, category: incoming.category },
+          );
+        }
       } else {
         this.ui.setThreatWarning(null);
       }
