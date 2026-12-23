@@ -36,6 +36,9 @@ import {
 
 const STEP = 1 / 60;
 const PVE_ARENA_RADIUS = 6.4;
+type PveDifficulty = 'easy' | 'standard';
+const PVE_EASY_WINDUP_EXTRA = 22;
+const PVE_DIFFICULTY_KEY = 'kcd_webarpg_pve_difficulty_v1';
 const CAMP_ENEMIES = [
   { id: 'p2', name: '土匪 · 长刀手', offset: { x: -1.9, z: 0.3 }, simPos: { x: -1.7, z: -0.5 } },
   { id: 'p3', name: '土匪 · 锤盾卫', offset: { x: 1.9, z: 0.1 }, simPos: { x: 1.7, z: -0.2 } },
@@ -124,6 +127,7 @@ export class WorldMode {
   private tokenHolder: 'p2' | 'p3' = 'p2';
   private nextTokenSwitchTick = 0;
   private preCombatProgress: GameProgress | null = null;
+  private currentDifficulty: PveDifficulty = 'standard';
   private readonly combatCamPos = new THREE.Vector3();
   private readonly combatCamLook = new THREE.Vector3();
   private combatCamInit = false;
@@ -669,7 +673,7 @@ export class WorldMode {
           `);
           body.querySelector('#camp-ok')?.addEventListener('click', () => this.ui.closeModal());
         } else {
-          this.startEncounter();
+          this.openCampPrep();
         }
         break;
       }
@@ -831,8 +835,166 @@ export class WorldMode {
     });
   }
 
-  private startEncounter(): void {
+  private makeBanditAIFor(owner: 'p2' | 'p3', difficulty: PveDifficulty): DuelAI {
+    if (difficulty === 'standard') return this.makeBanditAI(owner);
+    const base = aiConfigFromPreset('adept', owner === 'p2' ? 11 : 23);
+    const cfg: DuelAIConfig =
+      owner === 'p2'
+        ? {
+            ...base,
+            aggression: 0.22,
+            guardSkill: 0.18,
+            parrySkill: 0,
+            dodgeSkill: 0,
+            guardBreakSkill: 0,
+            feintSkill: 0,
+            comboSkill: 0,
+            reactionTicks: 18,
+            seed: 11,
+          }
+        : {
+            ...base,
+            aggression: 0.26,
+            guardSkill: 0.24,
+            parrySkill: 0,
+            dodgeSkill: 0,
+            guardBreakSkill: 0,
+            feintSkill: 0,
+            comboSkill: 0,
+            reactionTicks: 18,
+            seed: 23,
+          };
+    return new DuelAI(owner, 'p1', cfg, {
+      allowAttack: () => this.sim != null && this.tokenHolder === owner,
+    });
+  }
+
+  private loadDifficulty(): PveDifficulty {
+    try {
+      return localStorage.getItem(PVE_DIFFICULTY_KEY) === 'standard' ? 'standard' : 'easy';
+    } catch {
+      return 'easy';
+    }
+  }
+
+  private saveDifficulty(d: PveDifficulty): void {
+    try {
+      localStorage.setItem(PVE_DIFFICULTY_KEY, d);
+    } catch {
+      /* ignore */
+    }
+  }
+
+  private openCampPrep(): void {
+    this.raw.exitLock();
+    this.ui.setThreatWarning(null);
+    const body = this.ui.openModal(`
+      <div class="kicker">BANDIT CAMP</div>
+      <h2>林地土匪营地</h2>
+      <p>两名土匪守卫盘踞在营火旁，但只有一人会主动进攻。来袭时屏幕下方会显示大箭头、倒计时条与敌人头顶标记。</p>
+      <div class="notice-grid">
+        <div class="notice-item">
+          <b>轻松模式（推荐第一次挑战）</b>
+          <span>你 180 HP / 150 体力；敌人 60 / 70 HP，攻击前摇再延长 22 tick（约 0.53–0.70 秒）；<strong>站立且未出招时会自动切到正确架势格挡</strong>；无流血，敌人不破防、不弹反、不连招。先熟悉箭头与反击节奏。</span>
+          <div class="action-row"><button class="btn primary" id="camp-easy">以轻松模式挑战</button></div>
+        </div>
+        <div class="notice-item">
+          <b>标准模式</b>
+          <span>你 135 HP / 125 体力；敌人 84 / 94 HP，前摇 +12 tick，需要自己按 1 / 2 / 3 切架势，并处理少量破防。推荐掌握节奏后再挑战。</span>
+          <div class="action-row"><button class="btn" id="camp-standard">以标准模式挑战</button></div>
+        </div>
+      </div>
+      <p class="muted">战斗中按 Esc 释放鼠标，再按一次 Esc 可暂停并选择「撤退到营地外」，不会丢失已有进度。</p>
+      <div class="action-row">
+        <button class="btn" id="camp-training">先去鉴律场训练场</button>
+        <button class="btn ghost" id="camp-cancel">离开，准备一下</button>
+      </div>
+    `);
+    body.querySelector('#camp-easy')?.addEventListener('click', () => {
+      this.ui.closeModal(true);
+      this.saveDifficulty('easy');
+      this.startEncounter('easy');
+      this.raw.requestLock();
+    });
+    body.querySelector('#camp-standard')?.addEventListener('click', () => {
+      this.ui.closeModal(true);
+      this.saveDifficulty('standard');
+      this.startEncounter('standard');
+      this.raw.requestLock();
+    });
+    body.querySelector('#camp-training')?.addEventListener('click', () => {
+      this.ui.closeModal(true);
+      this.active = false;
+      this.raw.exitLock();
+      this.deps.onOpenArena();
+    });
+    body.querySelector('#camp-cancel')?.addEventListener('click', () => this.ui.closeModal());
+  }
+
+  private openCombatPause(): void {
+    this.raw.exitLock();
+    this.ui.setThreatWarning(null);
+    const body = this.ui.openModal(`
+      <div class="kicker">PAUSED · COMBAT</div>
+      <h2>战斗暂停</h2>
+      <p>战斗已暂停，不会继续掉血。你可以继续战斗，或撤退到营地外（不会丢失进度）。</p>
+      <p class="muted">关闭本面板或按 Esc 也会继续战斗。若想彻底降低难度，可撤退后再次挑战并选择「轻松模式」。</p>
+      <div class="action-row">
+        <button class="btn primary" id="combat-resume">继续战斗</button>
+        <button class="btn" id="combat-retreat">撤退到营地外</button>
+      </div>
+    `);
+    body.querySelector('#combat-resume')?.addEventListener('click', () => this.ui.closeModal());
+    body.querySelector('#combat-retreat')?.addEventListener('click', () => {
+      this.ui.closeModal(true);
+      this.abortEncounter();
+    });
+  }
+
+  private abortEncounter(): void {
+    this.sim = null;
+    this.ais.clear();
+    this.combatModels.clear();
+    this.submode = 'explore';
+    this.combatResolved = true;
+    this.combatEndTimer = -1;
+    this.combatResult = null;
+    this.combatAcc = 0;
+    this.preCombatProgress = null;
+    this.raw.exitLock();
+    this.ui.setThreatWarning(null);
+    this.ui.clearCombatants();
+    this.ui.setRound(null);
+    this.ui.setHudMode('world');
+    this.ui.closeModal(true);
+    const camp = this.campPoi;
+    if (camp) {
+      const dx = this.layout.playerStart.x - camp.pos.x;
+      const dz = this.layout.playerStart.z - camp.pos.z;
+      const l = Math.hypot(dx, dz) || 1;
+      this.playerPos = this.resolveCollision(
+        { x: camp.pos.x + (dx / l) * 6.5, z: camp.pos.z + (dz / l) * 6.5 },
+        0.55,
+      );
+      this.playerFacing = Math.atan2(camp.pos.x - this.playerPos.x, camp.pos.z - this.playerPos.z);
+    }
+    this.camYaw = this.playerFacing + Math.PI;
+    this.playerModel.setWorldTransform(this.playerPos.x, this.playerPos.z, this.playerFacing);
+    this.resetCampIdleModels();
+    this.applyCampVisibility();
+    this.persistPosition(true);
+    this.updateQuestHud();
+    this.updatePlayerHud();
+    this.camera.fov = 52;
+    this.camera.updateProjectionMatrix();
+    this.audio.play('ui');
+    this.ui.toast('已从战斗中撤退，可在营地重新选择难度', 2400);
+  }
+
+  private startEncounter(difficulty: PveDifficulty): void {
     if (this.submode === 'combat') return;
+    const easy = difficulty === 'easy';
+    this.currentDifficulty = difficulty;
     this.preCombatProgress = clone(this.progress);
     this.combatCenter.set(this.campCenter.x, 0, this.campCenter.z);
 
@@ -843,13 +1005,26 @@ export class WorldMode {
     const p2Kit = `pve_${p2BaseKit}`;
     const p3Kit = `pve_${p3BaseKit}`;
     const pveKits: Record<string, WeaponKitDef> = { ...this.content.kits };
-    pveKits[p2Kit] = makeTelegraphedKit(this.content.kits[p2BaseKit]!, p2Kit, PVE_ENEMY_WINDUP_EXTRA);
+    const windupExtra = easy ? PVE_EASY_WINDUP_EXTRA : PVE_ENEMY_WINDUP_EXTRA;
+    pveKits[p2Kit] = makeTelegraphedKit(this.content.kits[p2BaseKit]!, p2Kit, windupExtra);
     if (!pveKits[p3Kit]) {
-      pveKits[p3Kit] = makeTelegraphedKit(this.content.kits[p3BaseKit]!, p3Kit, PVE_ENEMY_WINDUP_EXTRA);
+      pveKits[p3Kit] = makeTelegraphedKit(this.content.kits[p3BaseKit]!, p3Kit, windupExtra);
     }
-    const enemyArmor = this.resolveEnemyArmor();
+    const enemyArmor = easy && this.content.armors['unarmored'] ? 'unarmored' : this.resolveEnemyArmor();
+    const p1Hp = easy ? 180 : 135;
+    const p1Stamina = easy ? 150 : 125;
+    const p2Hp = easy ? 60 : 84;
+    const p3Hp = easy ? 70 : 94;
+    const enemyStamina = easy ? 60 : 70;
 
-    const ruleset = { ...RULESETS.pve, name: '林地遭遇战', arenaRadius: PVE_ARENA_RADIUS };
+    const ruleset = easy
+      ? {
+          ...RULESETS.pve,
+          name: '林地遭遇战 · 轻松',
+          arenaRadius: PVE_ARENA_RADIUS,
+          bleed: { ...RULESETS.pve.bleed, enabled: false },
+        }
+      : { ...RULESETS.pve, name: '林地遭遇战', arenaRadius: PVE_ARENA_RADIUS };
     this.sim = new CombatSim({
       ruleset,
       content: { kits: pveKits, armors: this.content.armors },
@@ -861,10 +1036,10 @@ export class WorldMode {
           armorId: p1Armor,
           pos: { x: 0, z: 4.0 },
           facing: Math.PI,
-          hp: 135,
-          maxHp: 135,
-          stamina: 125,
-          maxStamina: 125,
+          hp: p1Hp,
+          maxHp: p1Hp,
+          stamina: p1Stamina,
+          maxStamina: p1Stamina,
         },
         {
           id: 'p2',
@@ -873,10 +1048,10 @@ export class WorldMode {
           armorId: enemyArmor,
           pos: { ...CAMP_ENEMIES[0].simPos },
           facing: 0,
-          hp: 84,
-          maxHp: 84,
-          stamina: 70,
-          maxStamina: 70,
+          hp: p2Hp,
+          maxHp: p2Hp,
+          stamina: enemyStamina,
+          maxStamina: enemyStamina,
         },
         {
           id: 'p3',
@@ -885,19 +1060,19 @@ export class WorldMode {
           armorId: enemyArmor,
           pos: { ...CAMP_ENEMIES[1].simPos },
           facing: 0,
-          hp: 94,
-          maxHp: 94,
-          stamina: 70,
-          maxStamina: 70,
+          hp: p3Hp,
+          maxHp: p3Hp,
+          stamina: enemyStamina,
+          maxStamina: enemyStamina,
         },
       ],
     });
 
     this.ais.clear();
-    this.ais.set('p2', this.makeBanditAI('p2'));
-    this.ais.set('p3', this.makeBanditAI('p3'));
+    this.ais.set('p2', this.makeBanditAIFor('p2', difficulty));
+    this.ais.set('p3', this.makeBanditAIFor('p3', difficulty));
     this.tokenHolder = 'p2';
-    this.nextTokenSwitchTick = 120;
+    this.nextTokenSwitchTick = easy ? 150 : 120;
     this.lockedTargetId = 'p2';
 
     this.combatModels.clear();
@@ -920,11 +1095,19 @@ export class WorldMode {
     this.ui.setHudMode('combat');
     this.ui.clearCombatants();
     this.ui.setStance('top');
-    this.ui.setRound({ title: this.campPoi?.name ?? '林地土匪营地', sub: '击败所有敌人 · Tab 切换目标' });
+    this.ui.setRound({
+      title: `${this.campPoi?.name ?? '林地土匪营地'}${easy ? ' · 轻松' : ''}`,
+      sub: '击败所有敌人 · Tab 切换目标',
+    });
     this.camera.fov = 56;
     this.camera.updateProjectionMatrix();
     this.audio.play('ui', 0.8);
-    this.ui.toast('营地遭遇战 · 按下方提示切架势格挡；J 轻击 / K 重击', 3200);
+    this.ui.toast(
+      easy
+        ? '营地遭遇战（轻松）· 站立时会自动格挡；看箭头按 1/2/3 更稳'
+        : '营地遭遇战 · 按下方提示切架势格挡；J 轻击 / K 重击',
+      3200,
+    );
   }
 
   private pickTarget(sim: CombatSim): CombatantState | null {
@@ -947,13 +1130,20 @@ export class WorldMode {
     if (tick < this.nextTokenSwitchTick) return;
     const other: 'p2' | 'p3' = this.tokenHolder === 'p2' ? 'p3' : 'p2';
     const cur = sim.getCombatant(this.tokenHolder);
+    // 等当前持有令牌的敌人收完招再换人，避免两人的攻击重叠造成无解夹击。
+    if (cur?.alive && cur.currentAction) {
+      this.nextTokenSwitchTick = tick + 12;
+      return;
+    }
     const alt = sim.getCombatant(other);
     if (!cur || !cur.alive) {
       if (alt?.alive) this.tokenHolder = other;
     } else if (alt?.alive) {
       this.tokenHolder = other;
     }
-    this.nextTokenSwitchTick = tick + 145 + Math.floor(Math.random() * 60);
+    const base = this.currentDifficulty === 'easy' ? 185 : 145;
+    const spread = this.currentDifficulty === 'easy' ? 70 : 60;
+    this.nextTokenSwitchTick = tick + base + Math.floor(Math.random() * spread);
   }
 
   private updateCombat(dt: number, time: number): void {
@@ -961,6 +1151,16 @@ export class WorldMode {
     if (!sim) return;
     const raw = this.raw;
     this.trauma = Math.max(0, this.trauma - dt * 2.3);
+    if (this.ui.isModalOpen()) {
+      this.raw.consumeMouseDelta();
+      this.ui.setThreatWarning(null);
+      return;
+    }
+    if (raw.pressed.has('Escape')) {
+      if (raw.pointerLocked) raw.exitLock();
+      else this.openCombatPause();
+      return;
+    }
 
     if (!sim.state.roundOver) {
       this.combatAcc += dt;
@@ -980,9 +1180,23 @@ export class WorldMode {
         const target = this.pickTarget(sim);
         if (!raw.pointerLocked) raw.consumeMouseDelta();
         const fi = this.combatInput.sample(raw, p1.pos, target ? target.pos : null, first);
+        let cmdStance = fi.stance;
+        if (
+          this.currentDifficulty === 'easy' &&
+          !p1.currentAction &&
+          !p1.stun &&
+          sim.state.tick >= p1.exhaustedUntilTick
+        ) {
+          const incomingNow = pickIncomingThreat(
+            sim.state.combatants.filter((c) => c.team === 1 && c.alive),
+            p1,
+            sim,
+          );
+          if (incomingNow && incomingNow.category === 'attack') cmdStance = incomingNow.lane;
+        }
         const cmd: InputCommand = {
           move: fi.move,
-          stance: fi.stance,
+          stance: cmdStance,
           press: fi.press,
           lockTarget: target?.id,
         };
@@ -1093,7 +1307,7 @@ export class WorldMode {
       enemyCardInfo(p3, sim, { name: CAMP_ENEMIES[1].name, target: p3.id === this.lockedTargetId }),
     ]);
     this.ui.setRound({
-      title: this.campPoi?.name ?? '林地土匪营地',
+      title: `${this.campPoi?.name ?? '林地土匪营地'}${this.currentDifficulty === 'easy' ? ' · 轻松' : ''}`,
       sub: '击败所有敌人 · Tab 切换目标',
     });
 
