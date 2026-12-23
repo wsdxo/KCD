@@ -378,6 +378,9 @@ export class WorldMode {
 
   update(dt: number, time: number): void {
     if (!this.active) return;
+    const gameplayActive =
+      this.submode === 'explore' || (this.sim != null && !this.sim.state.roundOver);
+    this.raw.setAutoLock(gameplayActive && !this.ui.isModalOpen());
     if (this.submode === 'combat' && this.sim) {
       this.updateCombat(dt, time);
     } else {
@@ -913,7 +916,7 @@ export class WorldMode {
     this.camera.fov = 56;
     this.camera.updateProjectionMatrix();
     this.audio.play('ui', 0.8);
-    this.ui.toast('营地遭遇战 · 看下方来袭提示：切同向架势格挡', 3200);
+    this.ui.toast('营地遭遇战 · 按下方提示切架势格挡；J 轻击 / K 重击', 3200);
   }
 
   private pickTarget(sim: CombatSim): CombatantState | null {

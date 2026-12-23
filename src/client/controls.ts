@@ -13,6 +13,8 @@ export interface CombatFrameInput {
  * Maps keyboard + mouse (or 1/2/3 stance fallback) into combat InputCommands.
  * Mouse flick changes stance; LMB light, RMB heavy/parry, F guard break,
  * Q feint, Space dodge. WASD moves relative to the locked opponent.
+ * K is a full keyboard alternative for heavy/parry so players can avoid
+ * browser right-drag mouse gestures entirely.
  */
 export class CombatInput {
   stance: Lane = 'top';
@@ -37,6 +39,13 @@ export class CombatInput {
       this.stance = 'right';
       this.flickX = 0;
       this.flickY = 0;
+    }
+
+    // 按住任意鼠标键（包括右键拖拽）时，不用鼠标划动改架势，避免浏览器手势/误触。
+    if (raw.mouseDown.size > 0) {
+      this.flickX = 0;
+      this.flickY = 0;
+      return;
     }
 
     const TH = 14;
@@ -97,7 +106,7 @@ export class CombatInput {
     const press: Partial<Record<PressKind, boolean>> = {};
     if (consumeEdges) {
       if (raw.mousePressed.has(0) || raw.pressed.has('KeyJ')) press.light = true;
-      if (raw.mousePressed.has(2)) press.heavy = true;
+      if (raw.mousePressed.has(2) || raw.pressed.has('KeyK')) press.heavy = true;
       if (raw.pressed.has('KeyF')) press.guardBreak = true;
       if (raw.pressed.has('KeyQ')) press.feint = true;
       if (raw.pressed.has('Space')) press.dodge = true;

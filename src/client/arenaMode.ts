@@ -314,6 +314,7 @@ export class ArenaMode {
   enterHub(): void {
     this.active = true;
     this.mode = 'hub';
+    this.raw.setAutoLock(false);
     this.localSim = null;
     this.localAI = null;
     this.onlineSim = null;
@@ -345,6 +346,7 @@ export class ArenaMode {
     this.stopOnlineConnection(true);
     this.mode = 'hub';
     this.active = true;
+    this.raw.setAutoLock(false);
     this.localSim = null;
     this.localAI = null;
     this.onlineSim = null;
@@ -371,6 +373,7 @@ export class ArenaMode {
     this.stopOnlineConnection(true);
     this.active = false;
     this.mode = 'inactive';
+    this.raw.setAutoLock(false);
     this.localSim = null;
     this.localAI = null;
     this.onlineSim = null;
@@ -391,13 +394,30 @@ export class ArenaMode {
     return this.scene;
   }
 
+  isGameplay(): boolean {
+    return (
+      this.active &&
+      (this.mode === 'training' || (this.mode === 'online' && !this.onlineResultShown))
+    );
+  }
+
   /** Debug/autostart helper. */
   debugStart(kind: 'dummy' | 'ai'): void {
     this.startTraining(kind);
   }
 
   update(dt: number, time: number): void {
-    if (!this.active) return;
+    if (!this.active) {
+      this.raw.setAutoLock(false);
+      return;
+    }
+    const gameplay =
+      this.mode === 'training' ||
+      (this.mode === 'online' &&
+        this.onlineStatus === 'playing' &&
+        !this.onlineResultShown &&
+        !this.onlineMatchOver);
+    this.raw.setAutoLock(gameplay && !this.ui.isModalOpen());
     if (this.mode === 'hub') {
       this.updateHub(dt, time);
     } else if (this.mode === 'training') {

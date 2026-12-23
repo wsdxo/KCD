@@ -86,6 +86,32 @@ function main(): void {
   let worldMode: WorldMode | null = null;
   let arenaMode: ArenaMode | null = null;
   let arenaReturn: 'title' | 'world' = 'title';
+  let historyGuarded = false;
+
+  const armHistoryGuard = (active: boolean): void => {
+    if (active) {
+      if (!historyGuarded) {
+        historyGuarded = true;
+        try {
+          history.pushState({ kcdGameGuard: true }, '', location.href);
+        } catch {
+          /* ignore */
+        }
+      }
+    } else if (historyGuarded) {
+      historyGuarded = false;
+    }
+  };
+
+  window.addEventListener('popstate', () => {
+    if (!historyGuarded || (screen !== 'world' && screen !== 'arena')) return;
+    try {
+      history.pushState({ kcdGameGuard: true }, '', location.href);
+    } catch {
+      /* ignore */
+    }
+    ui.toast('已拦截浏览器后退；要离开请用 Esc 暂停菜单返回标题', 2200);
+  });
 
   const reloadSavedProgress = (): void => {
     const loaded = store.load();
@@ -115,6 +141,7 @@ function main(): void {
     ui.clearCombatants();
     ui.hidePrompt();
     ui.setOnlineBanner(null);
+    raw.setAutoLock(false);
     raw.exitLock();
     save();
     refreshTitle();
@@ -309,6 +336,7 @@ function main(): void {
       ui.closeModal();
       raw.pressed.delete('Escape');
     }
+    if (ui.isModalOpen() && raw.pointerLocked) raw.exitLock();
 
     let scene: THREE.Scene = titleScene.scene;
     if (screen === 'title') {
@@ -322,6 +350,14 @@ function main(): void {
       arenaMode.update(dt, elapsed);
       scene = arenaMode.getScene();
     }
+
+    const inGameplay =
+      screen === 'world'
+        ? !!(worldMode && worldMode.active)
+        : screen === 'arena'
+          ? !!(arenaMode && arenaMode.isGameplay())
+          : false;
+    armHistoryGuard(inGameplay);
 
     postfx.u.uFlash.value = Math.max(0, postfx.u.uFlash.value - dt * 3.2);
     postfx.u.uDamage.value = Math.max(0, postfx.u.uDamage.value - dt * 0.52);
