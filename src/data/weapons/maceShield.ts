@@ -1,0 +1,166 @@
+import { COMMON_ACTIONS, DEFAULT_PARRY, commonAbilities } from '../commonActions.ts';
+import type { ActionDef, AbilityDef, ChainDef, WeaponKitDef } from '../combatTypes.ts';
+
+const LIGHT_GUARD = {
+  parryable: true,
+  blockable: true,
+  blockStaminaCost: 6,
+  chipRatio: 0,
+} as const;
+
+const HEAVY_GUARD = {
+  parryable: true,
+  blockable: true,
+  blockStaminaCost: 16,
+  chipRatio: 0.1,
+} as const;
+
+const ACTIONS: ActionDef[] = [
+  {
+    id: 'maceshield.light_side',
+    category: 'attack',
+    startup: 12,
+    active: 3,
+    recovery: 17,
+    hitTicks: [12],
+    damage: { amount: 16, type: 'blunt', region: 'torso' },
+    guard: { ...LIGHT_GUARD },
+    hitShape: { range: 2.2, arcDeg: 90 },
+    hitStunTicks: 15,
+    blockStunTicks: 8,
+    knockback: 0.3,
+    blockPushback: 0.15,
+    warp: { maxCastDistance: 3.2, maxMove: 0.85, preferredGap: 1.6, maxAngleDeg: 70, ticks: 12 },
+    windows: { chain: [16, 31], dodgeCancel: 22, guardOpen: 28 },
+    tags: ['Action.Attack', 'Action.Light', 'Lane.Side', 'Weapon.MaceShield', 'Damage.Blunt', 'Region.Torso'],
+    cues: [
+      { tick: 3, key: 'swing.light' },
+      { tick: 12, key: 'impact.blunt' },
+    ],
+  },
+  {
+    id: 'maceshield.light_top',
+    category: 'attack',
+    startup: 10,
+    active: 3,
+    recovery: 18,
+    hitTicks: [10],
+    damage: { amount: 15, type: 'blunt', region: 'torso' },
+    guard: { ...LIGHT_GUARD },
+    hitShape: { range: 2.15, arcDeg: 35 },
+    hitStunTicks: 14,
+    blockStunTicks: 8,
+    knockback: 0.25,
+    blockPushback: 0.15,
+    warp: { maxCastDistance: 3.2, maxMove: 0.85, preferredGap: 1.65, maxAngleDeg: 65, ticks: 10 },
+    windows: { chain: [14, 30], dodgeCancel: 21, guardOpen: 28 },
+    tags: ['Action.Attack', 'Action.Light', 'Lane.Top', 'Weapon.MaceShield', 'Damage.Blunt', 'Region.Torso'],
+    cues: [
+      { tick: 3, key: 'swing.light' },
+      { tick: 10, key: 'impact.blunt' },
+    ],
+  },
+  {
+    id: 'maceshield.heavy_side',
+    category: 'attack',
+    startup: 20,
+    active: 4,
+    recovery: 27,
+    hitTicks: [20],
+    damage: { amount: 30, type: 'blunt', region: 'legs' },
+    guard: { ...HEAVY_GUARD },
+    hitShape: { range: 2.35, arcDeg: 160 },
+    hitStunTicks: 24,
+    blockStunTicks: 14,
+    knockback: 0.55,
+    blockPushback: 0.35,
+    warp: { maxCastDistance: 3.5, maxMove: 1.05, preferredGap: 1.7, maxAngleDeg: 70, ticks: 20 },
+    windows: { feint: [5, 14], chain: [36, 50], dodgeCancel: 36, guardOpen: 46, armor: [6, 22] },
+    tags: ['Action.Attack', 'Action.Heavy', 'Lane.Side', 'Weapon.MaceShield', 'Damage.Blunt', 'Region.Legs'],
+    cues: [
+      { tick: 6, key: 'swing.heavy' },
+      { tick: 20, key: 'impact.blunt' },
+    ],
+  },
+  {
+    id: 'maceshield.heavy_top',
+    category: 'attack',
+    startup: 24,
+    active: 3,
+    recovery: 29,
+    hitTicks: [24],
+    damage: { amount: 34, type: 'blunt', region: 'head' },
+    guard: { ...HEAVY_GUARD },
+    hitShape: { range: 2.35, arcDeg: 45 },
+    hitStunTicks: 28,
+    blockStunTicks: 14,
+    knockback: 0.6,
+    blockPushback: 0.35,
+    warp: { maxCastDistance: 3.5, maxMove: 1.1, preferredGap: 1.65, maxAngleDeg: 65, ticks: 24 },
+    windows: { feint: [6, 18], chain: [40, 55], dodgeCancel: 40, guardOpen: 52, armor: [8, 26] },
+    tags: ['Action.Attack', 'Action.Heavy', 'Lane.Top', 'Weapon.MaceShield', 'Damage.Blunt', 'Region.Head'],
+    cues: [
+      { tick: 8, key: 'swing.heavyTop' },
+      { tick: 24, key: 'impact.blunt' },
+    ],
+  },
+];
+
+const ABILITIES: AbilityDef[] = [
+  {
+    id: 'maceshield.light_side',
+    category: 'attack',
+    action: 'maceshield.light_side',
+    input: 'light',
+    allowedLanes: ['left', 'right'],
+    cost: 11,
+    cooldownTicks: 0,
+    tags: ['Ability.Attack', 'Ability.Light', 'Lane.Side'],
+  },
+  {
+    id: 'maceshield.light_top',
+    category: 'attack',
+    action: 'maceshield.light_top',
+    input: 'light',
+    allowedLanes: ['top'],
+    cost: 10,
+    cooldownTicks: 0,
+    tags: ['Ability.Attack', 'Ability.Light', 'Lane.Top'],
+  },
+  {
+    id: 'maceshield.heavy_side',
+    category: 'attack',
+    action: 'maceshield.heavy_side',
+    input: 'heavy',
+    allowedLanes: ['left', 'right'],
+    cost: 24,
+    cooldownTicks: 0,
+    tags: ['Ability.Attack', 'Ability.Heavy', 'Lane.Side'],
+  },
+  {
+    id: 'maceshield.heavy_top',
+    category: 'attack',
+    action: 'maceshield.heavy_top',
+    input: 'heavy',
+    allowedLanes: ['top'],
+    cost: 26,
+    cooldownTicks: 0,
+    tags: ['Ability.Attack', 'Ability.Heavy', 'Lane.Top'],
+  },
+  ...commonAbilities('maceshield'),
+];
+
+const CHAINS: ChainDef[] = [
+  { from: 'maceshield.light_side', input: 'light', to: 'maceshield.light_top', startupBonus: 2, damageMul: 1 },
+  { from: 'maceshield.light_top', input: 'heavy', to: 'maceshield.heavy_top', startupBonus: 3, damageMul: 1.1 },
+  { from: 'maceshield.light_side', input: 'heavy', to: 'maceshield.heavy_side', startupBonus: 2, damageMul: 1.1 },
+];
+
+export const MACE_SHIELD_KIT: WeaponKitDef = {
+  id: 'maceshield',
+  name: '锤盾',
+  abilities: ABILITIES,
+  actions: [...ACTIONS, ...COMMON_ACTIONS],
+  chains: CHAINS,
+  parry: { ...DEFAULT_PARRY },
+};

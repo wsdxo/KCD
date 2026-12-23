@@ -1,0 +1,166 @@
+import { COMMON_ACTIONS, DEFAULT_PARRY, commonAbilities } from '../commonActions.ts';
+import type { ActionDef, AbilityDef, ChainDef, WeaponKitDef } from '../combatTypes.ts';
+
+const LIGHT_GUARD = {
+  parryable: true,
+  blockable: true,
+  blockStaminaCost: 6,
+  chipRatio: 0,
+} as const;
+
+const HEAVY_GUARD = {
+  parryable: true,
+  blockable: true,
+  blockStaminaCost: 15,
+  chipRatio: 0.1,
+} as const;
+
+const ACTIONS: ActionDef[] = [
+  {
+    id: 'longsword.light_side',
+    category: 'attack',
+    startup: 10,
+    active: 3,
+    recovery: 16,
+    hitTicks: [10],
+    damage: { amount: 14, type: 'slash', region: 'torso' },
+    guard: { ...LIGHT_GUARD },
+    hitShape: { range: 2.35, arcDeg: 100 },
+    hitStunTicks: 14,
+    blockStunTicks: 8,
+    knockback: 0.25,
+    blockPushback: 0.15,
+    warp: { maxCastDistance: 3.4, maxMove: 0.9, preferredGap: 1.65, maxAngleDeg: 70, ticks: 10 },
+    windows: { chain: [14, 28], dodgeCancel: 20, guardOpen: 26 },
+    tags: ['Action.Attack', 'Action.Light', 'Lane.Side', 'Weapon.Longsword', 'Damage.Slash', 'Region.Torso'],
+    cues: [
+      { tick: 2, key: 'swing.light' },
+      { tick: 10, key: 'impact.light' },
+    ],
+  },
+  {
+    id: 'longsword.light_top',
+    category: 'attack',
+    startup: 9,
+    active: 3,
+    recovery: 18,
+    hitTicks: [9],
+    damage: { amount: 16, type: 'pierce', region: 'torso' },
+    guard: { ...LIGHT_GUARD },
+    hitShape: { range: 2.8, arcDeg: 32 },
+    hitStunTicks: 14,
+    blockStunTicks: 8,
+    knockback: 0.25,
+    blockPushback: 0.15,
+    warp: { maxCastDistance: 3.6, maxMove: 0.95, preferredGap: 1.95, maxAngleDeg: 65, ticks: 9 },
+    windows: { chain: [13, 29], dodgeCancel: 20, guardOpen: 28 },
+    tags: ['Action.Attack', 'Action.Light', 'Lane.Top', 'Weapon.Longsword', 'Damage.Pierce', 'Region.Torso'],
+    cues: [
+      { tick: 2, key: 'swing.thrust' },
+      { tick: 9, key: 'impact.thrust' },
+    ],
+  },
+  {
+    id: 'longsword.heavy_side',
+    category: 'attack',
+    startup: 18,
+    active: 4,
+    recovery: 26,
+    hitTicks: [18],
+    damage: { amount: 26, type: 'slash', region: 'arms' },
+    guard: { ...HEAVY_GUARD },
+    hitShape: { range: 2.6, arcDeg: 160 },
+    hitStunTicks: 22,
+    blockStunTicks: 14,
+    knockback: 0.5,
+    blockPushback: 0.35,
+    warp: { maxCastDistance: 3.8, maxMove: 1.2, preferredGap: 1.75, maxAngleDeg: 70, ticks: 18 },
+    windows: { feint: [4, 13], chain: [34, 47], dodgeCancel: 34, guardOpen: 44 },
+    tags: ['Action.Attack', 'Action.Heavy', 'Lane.Side', 'Weapon.Longsword', 'Damage.Slash', 'Region.Arms'],
+    cues: [
+      { tick: 5, key: 'swing.heavy' },
+      { tick: 18, key: 'impact.heavy' },
+    ],
+  },
+  {
+    id: 'longsword.heavy_top',
+    category: 'attack',
+    startup: 22,
+    active: 3,
+    recovery: 28,
+    hitTicks: [22],
+    damage: { amount: 30, type: 'slash', region: 'head' },
+    guard: { ...HEAVY_GUARD },
+    hitShape: { range: 2.6, arcDeg: 45 },
+    hitStunTicks: 26,
+    blockStunTicks: 14,
+    knockback: 0.55,
+    blockPushback: 0.35,
+    warp: { maxCastDistance: 3.8, maxMove: 1.2, preferredGap: 1.65, maxAngleDeg: 65, ticks: 22 },
+    windows: { feint: [5, 17], chain: [38, 52], dodgeCancel: 38, guardOpen: 50 },
+    tags: ['Action.Attack', 'Action.Heavy', 'Lane.Top', 'Weapon.Longsword', 'Damage.Slash', 'Region.Head'],
+    cues: [
+      { tick: 7, key: 'swing.heavyTop' },
+      { tick: 22, key: 'impact.heavy' },
+    ],
+  },
+];
+
+const ABILITIES: AbilityDef[] = [
+  {
+    id: 'longsword.light_side',
+    category: 'attack',
+    action: 'longsword.light_side',
+    input: 'light',
+    allowedLanes: ['left', 'right'],
+    cost: 10,
+    cooldownTicks: 0,
+    tags: ['Ability.Attack', 'Ability.Light', 'Lane.Side'],
+  },
+  {
+    id: 'longsword.light_top',
+    category: 'attack',
+    action: 'longsword.light_top',
+    input: 'light',
+    allowedLanes: ['top'],
+    cost: 10,
+    cooldownTicks: 0,
+    tags: ['Ability.Attack', 'Ability.Light', 'Lane.Top'],
+  },
+  {
+    id: 'longsword.heavy_side',
+    category: 'attack',
+    action: 'longsword.heavy_side',
+    input: 'heavy',
+    allowedLanes: ['left', 'right'],
+    cost: 22,
+    cooldownTicks: 0,
+    tags: ['Ability.Attack', 'Ability.Heavy', 'Lane.Side'],
+  },
+  {
+    id: 'longsword.heavy_top',
+    category: 'attack',
+    action: 'longsword.heavy_top',
+    input: 'heavy',
+    allowedLanes: ['top'],
+    cost: 24,
+    cooldownTicks: 0,
+    tags: ['Ability.Attack', 'Ability.Heavy', 'Lane.Top'],
+  },
+  ...commonAbilities('longsword'),
+];
+
+const CHAINS: ChainDef[] = [
+  { from: 'longsword.light_side', input: 'light', to: 'longsword.light_top', startupBonus: 2, damageMul: 1 },
+  { from: 'longsword.light_top', input: 'heavy', to: 'longsword.heavy_top', startupBonus: 3, damageMul: 1.15 },
+  { from: 'longsword.heavy_side', input: 'light', to: 'longsword.light_side', startupBonus: 2, damageMul: 1.05 },
+];
+
+export const LONGSWORD_KIT: WeaponKitDef = {
+  id: 'longsword',
+  name: '长剑',
+  abilities: ABILITIES,
+  actions: [...ACTIONS, ...COMMON_ACTIONS],
+  chains: CHAINS,
+  parry: { ...DEFAULT_PARRY },
+};

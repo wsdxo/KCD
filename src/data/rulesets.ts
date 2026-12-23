@@ -1,0 +1,36 @@
+import type { RulesetDef } from './combatTypes.ts';
+
+const DUEL_BLEED = {
+  enabled: true,
+  thresholdSlashMultiplier: 0.85,
+  intervalTicks: 30,
+  pulses: 6,
+  damagePerStackPerPulse: 2,
+  maxStacks: 3,
+} as const;
+
+export const DUEL_RULESET: RulesetDef = {
+  id: 'duel',
+  name: '决斗规则',
+  maxHp: 100,
+  maxStamina: 100,
+  moveSpeed: 4.2,
+  exhaustedMoveFactor: 0.6,
+  staminaRegenPerTick: 22 / 60,
+  staminaRegenDelayTicks: 45,
+  exhaustedTicks: 75,
+  guardBrokenTicks: 42,
+  feintExtraStaminaCost: 8,
+  feintRecoveryTicks: 12,
+  inputBufferTicks: 12,
+  bodyRadius: 0.42,
+  arenaRadius: 9,
+  bleed: { ...DUEL_BLEED },
+};
+
+export const PVE_RULESET: RulesetDef = {
+  ...DUEL_RULESET,
+  id: 'pve',
+  name: 'PVE 规则',
+  bleed: { ...DUEL_BLEED },
+};
