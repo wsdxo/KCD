@@ -645,7 +645,7 @@ export function startDuelServer(port = 8787): { httpServer: http.Server; close: 
   });
 
   httpServer.listen(port, '0.0.0.0', () => {
-    console.log(`[duel-server] listening on http://localhost:${port} (ws path /ws, health /health)`);
+    console.log(`[duel-server] listening on http://127.0.0.1:${port} (ws path /ws, health /health)`);
   });
 
   return {

@@ -5,6 +5,8 @@
   "type": "module",
   "description": "Web ARPG demo: open-world PVE + arena duels, with a visual editor.",
   "scripts": {
+    "play": "node scripts/launch.mjs",
+    "stop": "node scripts/launch.mjs --stop",
     "start": "node server/dev.ts",
     "dev": "node server/dev.ts",
     "dev:ui": "vite",

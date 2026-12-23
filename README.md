@@ -23,13 +23,27 @@
 
 ## 快速开始
 
-环境：Node.js 24（推荐；服务端与测试直接运行 TypeScript，依赖 Node 原生 type stripping）、npm、现代桌面 Chrome / Edge（需要 WebGL2，键鼠操作）。首次运行先安装依赖：
+环境：Node.js 24（推荐；服务端与测试直接运行 TypeScript，依赖 Node 原生 type stripping）、npm、现代桌面 Chrome / Edge（需要 WebGL2，键鼠操作）。
+
+### Windows 一键启动（最简单）
+
+双击项目根目录的 **`启动游戏.bat`** 即可：
+
+- 首次运行会自动执行 `npm install`（需要系统已安装 Node.js 24；缺依赖时第一次会多等一会儿）。
+- 随后在**后台**启动 Vite 游戏服务与在线决斗服务器，并自动打开默认浏览器进入游戏；游戏与在线服务都可直接使用，编辑器入口在 `http://127.0.0.1:5173/editor.html`。
+- 再次双击只会直接打开页面，不会重复启动服务。
+- 需要关闭后台服务时，双击 **`停止游戏.bat`**（或在终端运行 `npm run stop`）。
+- 终端等价命令：`npm run play`（后台启动并打开浏览器）。
+
+> 如果默认端口 5173 或 8787 已被其他程序占用，启动器会自动改用空闲端口；实际地址会打印在窗口中或写入 `.run/launch-state.json`。
+
+### 终端启动（开发模式，前台运行）
+
+首次运行先安装依赖：
 
 ```powershell
 npm install
 ```
-
-### 推荐：一条命令启动试玩
 
 ```powershell
 npm start
@@ -39,9 +53,9 @@ npm start
 
 | 服务 | 地址 | 说明 |
 | --- | --- | --- |
-| 游戏（Vite 开发服务） | http://localhost:5173/ | 标题界面、开放世界、鉴律场；单机部分不依赖服务器 |
-| 在线决斗服务器 | ws://localhost:8787/ws | 与 Vite 通过 `/ws` 代理连通；`/health` 可看排队/房间数 |
-| 可视化编辑器 | http://localhost:5173/editor.html | 也可从标题界面的「打开可视化编辑器」进入 |
+| 游戏（Vite 开发服务） | http://127.0.0.1:5173/ | 标题界面、开放世界、鉴律场；单机部分不依赖服务器 |
+| 在线决斗服务器 | ws://127.0.0.1:8787/ws | 与 Vite 通过 `/ws` 代理连通；`/health` 可看排队/房间数 |
+| 可视化编辑器 | http://127.0.0.1:5173/editor.html | 也可从标题界面的「打开可视化编辑器」进入 |
 
 > 如果 5173 被占用，Vite 会自动换端口（看终端输出）。需要自定义端口时可用环境变量：`$env:UI_PORT='5174'; $env:PORT='8790'; npm start`（服务端、Vite 代理会读取同一个 `PORT`）。
 
@@ -53,7 +67,7 @@ npm run serve
 ```
 
 - `npm run build` 生成 `dist/index.html`（游戏，约 730 KB）与 `dist/editor.html`（编辑器，约 890 KB），JS/CSS 全部内联。
-- `npm run serve` 启动 `server/server.ts`，在同一端口（默认 8787）托管静态文件与在线决斗 WebSocket。打开 **http://localhost:8787/**，编辑器在 **http://localhost:8787/editor.html**。
+- `npm run serve` 启动 `server/server.ts`，在同一端口（默认 8787）托管静态文件与在线决斗 WebSocket。打开 **http://127.0.0.1:8787/**，编辑器在 **http://127.0.0.1:8787/editor.html**。
 - 如果只想单机试玩而不需要在线，也可以只启动 `npm run dev:ui`（Vite）或 `npm run dev:server` 单独调试某一端。
 
 ### 验证命令
@@ -153,7 +167,7 @@ npm run build
    - **静态习律傀儡（木桩）**：1000 耐久，不会反击，但固定以「上段」架势格挡；按 `1` 或 `3` 切到左/右架势即可命中。适合测伤害、连招、破防与流血。
    - **陪练 AI**：新手 / 熟练 / 大师预设，7 条行为倾向滑条（进攻、格挡、弹反、闪避、破防、佯攻、连招）实时生效；面板显示累计伤害、DPS、命中次数。
 3. **镜厅决斗（在线 1v1）**：
-   - **测试方法**：打开两个浏览器窗口（或一个普通窗口 + 一个隐身窗口），都访问 `http://localhost:5173/`（生产模式为 `http://localhost:8787/`）→ 进入鉴律场。
+   - **测试方法**：打开两个浏览器窗口（或一个普通窗口 + 一个隐身窗口），都访问 `http://127.0.0.1:5173/`（一键启动/`npm start`；生产模式为 `http://127.0.0.1:8787/`）→ 进入鉴律场。
    - 两边都点「快速匹配 1v1」；或 A 点「创建房间」得到 4 位房间码，B 输入房间码后「加入房间」。
    - 规则：服务器权威 60 Hz 模拟、30 Hz 输入/快照，标准化双长剑+轻甲，**五局三胜**，断线/离开判负；结算后双方可「再来一局」。界面显示延迟、比分与回合。
 
@@ -256,7 +270,10 @@ server/
 tests/                       战斗 20 + AI 4 + 谜题/世界观 8 = 32 项测试
 docs/                        规划、战斗规范、世界观设计、截图
 scripts/build-html.mjs       从 template.html 生成 index.html
+scripts/launch.mjs           一键启动/停止、依赖检查、端口选择与自动开浏览器
 scripts/cdp.mjs              开发用无头 Chrome CDP 冒烟测试辅助（非游戏运行依赖）
+启动游戏.bat                  Windows 双击一键启动入口（后台启动 + 打开浏览器）
+停止游戏.bat                  Windows 双击停止后台服务
 template.html                游戏 HTML/CSS 模板
 index.html                   生成的游戏入口（Vite 使用）
 editor.html                  编辑器入口
