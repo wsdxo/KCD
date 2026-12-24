@@ -3,6 +3,8 @@
  * The server is authoritative: this client only sends InputCommands at 30 Hz
  * and consumes 30 Hz snapshots / event batches.
  */
+import { parseServerMessage, type ClientMessage, type ServerMessage } from '../online/protocol.ts';
+
 export interface OnlineCloseInfo {
   wasOpen: boolean;
   code?: number;
@@ -11,7 +13,7 @@ export interface OnlineCloseInfo {
 
 export class OnlineClient {
   onOpen: () => void = () => {};
-  onMessage: (msg: any) => void = () => {};
+  onMessage: (msg: ServerMessage) => void = () => {};
   onClose: (info: OnlineCloseInfo) => void = () => {};
   private ws: WebSocket | null = null;
   private openFlag = false;
@@ -60,12 +62,8 @@ export class OnlineClient {
     };
     sock.onmessage = (ev) => {
       if (this.ws !== sock) return;
-      try {
-        const data = JSON.parse(String(ev.data));
-        this.onMessage(data);
-      } catch {
-        /* ignore malformed frames */
-      }
+      const msg = parseServerMessage(String(ev.data));
+      if (msg) this.onMessage(msg);
     };
     sock.onclose = (ev) => {
       if (this.ws !== sock) return;
@@ -81,7 +79,7 @@ export class OnlineClient {
     };
   }
 
-  send(msg: unknown): boolean {
+  send(msg: ClientMessage): boolean {
     if (!this.isOpen() || !this.ws) return false;
     try {
       this.ws.send(JSON.stringify(msg));

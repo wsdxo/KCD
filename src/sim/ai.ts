@@ -285,15 +285,25 @@ export class DuelAI {
     const dx = opp.pos.x - self.pos.x;
     const dz = opp.pos.z - self.pos.z;
     const dist = Math.hypot(dx, dz) || 1;
+    const selfKit = getKit(sim, self);
+    const maxRange = selfKit.actions.reduce(
+      (m, a) => (a.category === 'attack' ? Math.max(m, a.hitShape?.range ?? 0) : m),
+      0,
+    );
+    const ranged = maxRange >= 6;
+    const attackRange = ranged ? maxRange + 0.25 : 3.45;
+    const idealMin = ranged ? 4.2 : 1.05;
+    const idealMax = ranged ? Math.max(5.2, maxRange - 1.2) : 2.35;
 
     // 5) Approach / spacing.
     if (!self.stun && tick >= self.exhaustedUntilTick) {
-      if (dist > 2.35) {
+      if (dist > idealMax) {
         move.x = dx / dist;
         move.z = dz / dist;
-      } else if (dist < 1.05) {
-        move.x = -dx / dist * 0.5;
-        move.z = -dz / dist * 0.5;
+      } else if (dist < idealMin) {
+        const back = ranged ? 0.95 : 0.5;
+        move.x = (-dx / dist) * back;
+        move.z = (-dz / dist) * back;
       } else {
         const strafe = 0.28;
         move.x = (-dz / dist) * strafe * this.strafeDir;
@@ -308,7 +318,7 @@ export class DuelAI {
       allowed &&
       tickAfterStun &&
       tick >= this.nextAttackTick &&
-      dist <= 3.45
+      dist <= attackRange
     ) {
       const oppFree = !opp.currentAction;
       const useGuardBreak =

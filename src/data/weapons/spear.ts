@@ -1,0 +1,167 @@
+import { COMMON_ACTIONS, DEFAULT_PARRY, commonAbilities } from '../commonActions.ts';
+import type { ActionDef, AbilityDef, ChainDef, WeaponKitDef } from '../combatTypes.ts';
+
+const LIGHT_GUARD = {
+  parryable: true,
+  blockable: true,
+  blockStaminaCost: 6,
+  chipRatio: 0,
+} as const;
+
+const HEAVY_GUARD = {
+  parryable: true,
+  blockable: true,
+  blockStaminaCost: 14,
+  chipRatio: 0.1,
+} as const;
+
+const ACTIONS: ActionDef[] = [
+  {
+    id: 'spear.light_side',
+    category: 'attack',
+    startup: 11,
+    active: 3,
+    recovery: 15,
+    hitTicks: [11],
+    damage: { amount: 15, type: 'pierce', region: 'torso' },
+    guard: { ...LIGHT_GUARD },
+    hitShape: { range: 3.15, arcDeg: 60 },
+    hitStunTicks: 13,
+    blockStunTicks: 8,
+    knockback: 0.2,
+    blockPushback: 0.12,
+    warp: { maxCastDistance: 3.9, maxMove: 0.85, preferredGap: 2.15, maxAngleDeg: 65, ticks: 11 },
+    windows: { chain: [15, 27], dodgeCancel: 20, guardOpen: 26 },
+    tags: ['Action.Attack', 'Action.Light', 'Lane.Side', 'Weapon.Spear', 'Damage.Pierce', 'Region.Torso'],
+    cues: [
+      { tick: 2, key: 'swing.thrust' },
+      { tick: 11, key: 'impact.thrust' },
+    ],
+  },
+  {
+    id: 'spear.light_top',
+    category: 'attack',
+    startup: 10,
+    active: 3,
+    recovery: 17,
+    hitTicks: [10],
+    damage: { amount: 17, type: 'pierce', region: 'torso' },
+    guard: { ...LIGHT_GUARD },
+    hitShape: { range: 3.3, arcDeg: 26 },
+    hitStunTicks: 14,
+    blockStunTicks: 8,
+    knockback: 0.2,
+    blockPushback: 0.12,
+    warp: { maxCastDistance: 4.1, maxMove: 0.9, preferredGap: 2.25, maxAngleDeg: 60, ticks: 10 },
+    windows: { chain: [14, 28], dodgeCancel: 21, guardOpen: 27 },
+    tags: ['Action.Attack', 'Action.Light', 'Lane.Top', 'Weapon.Spear', 'Damage.Pierce', 'Region.Torso'],
+    cues: [
+      { tick: 2, key: 'swing.thrust' },
+      { tick: 10, key: 'impact.thrust' },
+    ],
+  },
+  {
+    id: 'spear.heavy_side',
+    category: 'attack',
+    startup: 20,
+    active: 4,
+    recovery: 24,
+    hitTicks: [20],
+    damage: { amount: 25, type: 'pierce', region: 'torso' },
+    guard: { ...HEAVY_GUARD },
+    hitShape: { range: 3.2, arcDeg: 120 },
+    hitStunTicks: 21,
+    blockStunTicks: 13,
+    knockback: 0.45,
+    blockPushback: 0.3,
+    warp: { maxCastDistance: 4.0, maxMove: 1.0, preferredGap: 2.1, maxAngleDeg: 65, ticks: 20 },
+    windows: { feint: [5, 14], chain: [36, 47], dodgeCancel: 36, guardOpen: 44 },
+    tags: ['Action.Attack', 'Action.Heavy', 'Lane.Side', 'Weapon.Spear', 'Damage.Pierce', 'Region.Torso'],
+    cues: [
+      { tick: 5, key: 'swing.heavy' },
+      { tick: 20, key: 'impact.thrust' },
+    ],
+  },
+  {
+    id: 'spear.heavy_top',
+    category: 'attack',
+    startup: 23,
+    active: 3,
+    recovery: 26,
+    hitTicks: [23],
+    damage: { amount: 30, type: 'pierce', region: 'head' },
+    guard: { ...HEAVY_GUARD },
+    hitShape: { range: 3.35, arcDeg: 30 },
+    hitStunTicks: 25,
+    blockStunTicks: 13,
+    knockback: 0.5,
+    blockPushback: 0.3,
+    warp: { maxCastDistance: 4.2, maxMove: 1.05, preferredGap: 2.2, maxAngleDeg: 55, ticks: 23 },
+    windows: { feint: [6, 17], chain: [40, 51], dodgeCancel: 40, guardOpen: 48 },
+    tags: ['Action.Attack', 'Action.Heavy', 'Lane.Top', 'Weapon.Spear', 'Damage.Pierce', 'Region.Head'],
+    cues: [
+      { tick: 6, key: 'swing.heavy' },
+      { tick: 23, key: 'impact.thrust' },
+    ],
+  },
+];
+
+const ABILITIES: AbilityDef[] = [
+  {
+    id: 'spear.light_side',
+    category: 'attack',
+    action: 'spear.light_side',
+    input: 'light',
+    allowedLanes: ['left', 'right'],
+    cost: 9,
+    cooldownTicks: 0,
+    tags: ['Ability.Attack', 'Ability.Light', 'Lane.Side'],
+  },
+  {
+    id: 'spear.light_top',
+    category: 'attack',
+    action: 'spear.light_top',
+    input: 'light',
+    allowedLanes: ['top'],
+    cost: 9,
+    cooldownTicks: 0,
+    tags: ['Ability.Attack', 'Ability.Light', 'Lane.Top'],
+  },
+  {
+    id: 'spear.heavy_side',
+    category: 'attack',
+    action: 'spear.heavy_side',
+    input: 'heavy',
+    allowedLanes: ['left', 'right'],
+    cost: 21,
+    cooldownTicks: 0,
+    tags: ['Ability.Attack', 'Ability.Heavy', 'Lane.Side'],
+  },
+  {
+    id: 'spear.heavy_top',
+    category: 'attack',
+    action: 'spear.heavy_top',
+    input: 'heavy',
+    allowedLanes: ['top'],
+    cost: 23,
+    cooldownTicks: 0,
+    tags: ['Ability.Attack', 'Ability.Heavy', 'Lane.Top'],
+  },
+  ...commonAbilities('spear'),
+];
+
+const CHAINS: ChainDef[] = [
+  { from: 'spear.light_side', input: 'light', to: 'spear.light_top', startupBonus: 2, damageMul: 1 },
+  { from: 'spear.light_top', input: 'heavy', to: 'spear.heavy_top', startupBonus: 3, damageMul: 1.12 },
+  { from: 'spear.heavy_side', input: 'light', to: 'spear.light_side', startupBonus: 2, damageMul: 1.05 },
+];
+
+export const SPEAR_KIT: WeaponKitDef = {
+  id: 'spear',
+  name: '长枪',
+  abilities: ABILITIES,
+  actions: [...ACTIONS, ...COMMON_ACTIONS],
+  chains: CHAINS,
+  parry: { ...DEFAULT_PARRY },
+  mods: { armorPen: 0.15, moveSpeedMul: 1.03 },
+};

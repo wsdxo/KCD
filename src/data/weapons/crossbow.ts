@@ -1,0 +1,158 @@
+import { COMMON_ACTIONS, DEFAULT_PARRY, commonAbilities } from '../commonActions.ts';
+import type { ActionDef, AbilityDef, WeaponKitDef } from '../combatTypes.ts';
+
+const SHOT_GUARD = {
+  parryable: false,
+  blockable: true,
+  blockStaminaCost: 8,
+  chipRatio: 0.1,
+} as const;
+
+const HEAVY_SHOT_GUARD = {
+  parryable: false,
+  blockable: true,
+  blockStaminaCost: 12,
+  chipRatio: 0.15,
+} as const;
+
+const ACTIONS: ActionDef[] = [
+  {
+    id: 'crossbow.light_side',
+    category: 'attack',
+    startup: 24,
+    active: 2,
+    recovery: 20,
+    hitTicks: [24],
+    damage: { amount: 16, type: 'pierce', region: 'torso' },
+    guard: { ...SHOT_GUARD },
+    hitShape: { range: 9.0, arcDeg: 24 },
+    hitStunTicks: 12,
+    blockStunTicks: 10,
+    knockback: 0.2,
+    blockPushback: 0.1,
+    windows: { dodgeCancel: 26, guardOpen: 36 },
+    tags: ['Action.Attack', 'Action.Light', 'Lane.Side', 'Weapon.Crossbow', 'Damage.Pierce', 'Region.Torso'],
+    cues: [
+      { tick: 4, key: 'swing.light' },
+      { tick: 24, key: 'impact.thrust' },
+    ],
+  },
+  {
+    id: 'crossbow.light_top',
+    category: 'attack',
+    startup: 22,
+    active: 2,
+    recovery: 22,
+    hitTicks: [22],
+    damage: { amount: 18, type: 'pierce', region: 'torso' },
+    guard: { ...SHOT_GUARD },
+    hitShape: { range: 9.5, arcDeg: 16 },
+    hitStunTicks: 13,
+    blockStunTicks: 10,
+    knockback: 0.2,
+    blockPushback: 0.1,
+    windows: { dodgeCancel: 24, guardOpen: 38 },
+    tags: ['Action.Attack', 'Action.Light', 'Lane.Top', 'Weapon.Crossbow', 'Damage.Pierce', 'Region.Torso'],
+    cues: [
+      { tick: 4, key: 'swing.light' },
+      { tick: 22, key: 'impact.thrust' },
+    ],
+  },
+  {
+    id: 'crossbow.heavy_side',
+    category: 'attack',
+    startup: 40,
+    active: 2,
+    recovery: 28,
+    hitTicks: [40],
+    damage: { amount: 26, type: 'pierce', region: 'torso' },
+    guard: { ...HEAVY_SHOT_GUARD },
+    hitShape: { range: 10.0, arcDeg: 18 },
+    hitStunTicks: 20,
+    blockStunTicks: 13,
+    knockback: 0.35,
+    blockPushback: 0.2,
+    windows: { dodgeCancel: 42, guardOpen: 56 },
+    tags: ['Action.Attack', 'Action.Heavy', 'Lane.Side', 'Weapon.Crossbow', 'Damage.Pierce', 'Region.Torso'],
+    cues: [
+      { tick: 5, key: 'swing.heavy' },
+      { tick: 40, key: 'impact.thrust' },
+    ],
+  },
+  {
+    id: 'crossbow.heavy_top',
+    category: 'attack',
+    startup: 43,
+    active: 2,
+    recovery: 30,
+    hitTicks: [43],
+    damage: { amount: 30, type: 'pierce', region: 'head' },
+    guard: { ...HEAVY_SHOT_GUARD },
+    hitShape: { range: 10.2, arcDeg: 14 },
+    hitStunTicks: 22,
+    blockStunTicks: 13,
+    knockback: 0.4,
+    blockPushback: 0.2,
+    windows: { dodgeCancel: 45, guardOpen: 60 },
+    tags: ['Action.Attack', 'Action.Heavy', 'Lane.Top', 'Weapon.Crossbow', 'Damage.Pierce', 'Region.Head'],
+    cues: [
+      { tick: 5, key: 'swing.heavy' },
+      { tick: 43, key: 'impact.thrust' },
+    ],
+  },
+];
+
+const ABILITIES: AbilityDef[] = [
+  {
+    id: 'crossbow.light_side',
+    category: 'attack',
+    action: 'crossbow.light_side',
+    input: 'light',
+    allowedLanes: ['left', 'right'],
+    cost: 8,
+    cooldownTicks: 0,
+    tags: ['Ability.Attack', 'Ability.Light', 'Lane.Side'],
+  },
+  {
+    id: 'crossbow.light_top',
+    category: 'attack',
+    action: 'crossbow.light_top',
+    input: 'light',
+    allowedLanes: ['top'],
+    cost: 8,
+    cooldownTicks: 0,
+    tags: ['Ability.Attack', 'Ability.Light', 'Lane.Top'],
+  },
+  {
+    id: 'crossbow.heavy_side',
+    category: 'attack',
+    action: 'crossbow.heavy_side',
+    input: 'heavy',
+    allowedLanes: ['left', 'right'],
+    cost: 18,
+    cooldownTicks: 0,
+    tags: ['Ability.Attack', 'Ability.Heavy', 'Lane.Side'],
+  },
+  {
+    id: 'crossbow.heavy_top',
+    category: 'attack',
+    action: 'crossbow.heavy_top',
+    input: 'heavy',
+    allowedLanes: ['top'],
+    cost: 18,
+    cooldownTicks: 0,
+    tags: ['Ability.Attack', 'Ability.Heavy', 'Lane.Top'],
+  },
+  ...commonAbilities('crossbow'),
+];
+
+/** Enemy-only ranged kit: hits at long range with readable tells, no warping. */
+export const CROSSBOW_KIT: WeaponKitDef = {
+  id: 'crossbow',
+  name: '林道手弩',
+  abilities: ABILITIES,
+  actions: [...ACTIONS, ...COMMON_ACTIONS],
+  chains: [],
+  parry: { ...DEFAULT_PARRY },
+  mods: { moveSpeedMul: 0.95 },
+};

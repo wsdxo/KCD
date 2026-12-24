@@ -137,6 +137,41 @@ export interface ParryDef {
   attackerStunTicks: number;
 }
 
+/** Optional weapon / armor mechanics merged by CombatSim. */
+export interface GearMods {
+  /** Final damage multipliers. */
+  damageMul?: number;
+  lightDamageMul?: number;
+  heavyDamageMul?: number;
+  /** 0..1 fraction of armor mitigation ignored (armor multipliers below 1 move toward 1). */
+  armorPen?: number;
+  /** Multiplier for stamina damage dealt by guard breaks. */
+  guardBreakMul?: number;
+  /** Multipliers for ability stamina costs. */
+  lightStaminaMul?: number;
+  heavyStaminaMul?: number;
+  /** Multipliers applied when this fighter blocks an attack. */
+  blockCostTakenMul?: number;
+  chipTakenMul?: number;
+  /** Extra ticks added to parry detection window (can be negative). */
+  parryDetectBonus?: number;
+  parryWhiffStaminaMul?: number;
+  parryRefundBonus?: number;
+  /** Damage multiplier while the fighter's riposte window is active. */
+  riposteDamageMul?: number;
+  /** Fraction of HP damage dealt by hits that heals the attacker (0.12 = 12%). */
+  lifestealPct?: number;
+  /** Continuous HP restored per second while alive. */
+  hpRegenPerSec?: number;
+  /** Flat reduction applied to each positive damage instance (minimum 1 on direct hits). */
+  flatDamageReduction?: number;
+  dodgeIframesBonus?: number;
+  moveSpeedMul?: number;
+  staminaRegenMul?: number;
+  maxHpBonus?: number;
+  maxStaminaBonus?: number;
+}
+
 export interface WeaponKitDef {
   id: WeaponKitId;
   name: string;
@@ -144,12 +179,14 @@ export interface WeaponKitDef {
   actions: readonly ActionDef[];
   chains: readonly ChainDef[];
   parry: ParryDef;
+  mods?: GearMods;
 }
 
 export interface ArmorProfile {
   id: ArmorProfileId;
   name: string;
   regions: Record<HitRegion, Record<DamageType, number>>;
+  mods?: GearMods;
 }
 
 export interface BleedDef {
@@ -186,6 +223,10 @@ export interface FighterConfig {
   team: number;
   kitId: WeaponKitId;
   armorId: ArmorProfileId;
+  /** PVE perks / mastery bonuses merged on top of kit + armor mods. */
+  extraMods?: GearMods;
+  /** True when hp/stamina/maxHp/maxStamina are already final values (multi-wave carry-over). */
+  exactResources?: boolean;
   pos?: Vec2;
   facing?: number;
   hp?: number;

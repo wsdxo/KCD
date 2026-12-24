@@ -3,6 +3,30 @@ import type { CombatSim } from '../sim/combatSim.ts';
 import type { ActionDef, CombatantState, Lane, WeaponKitDef } from '../data/combatTypes.ts';
 import { clamp, degToRad } from '../core/vec2.ts';
 
+function isShieldKit(kitId: string): boolean {
+  return kitId.includes('maceshield');
+}
+
+function isGreatswordKit(kitId: string): boolean {
+  return kitId.includes('greatsword');
+}
+
+function isRiposteKit(kitId: string): boolean {
+  return kitId.includes('riposte');
+}
+
+function isSpearKit(kitId: string): boolean {
+  return kitId.includes('spear');
+}
+
+function isAxeKit(kitId: string): boolean {
+  return kitId.includes('axe');
+}
+
+function isCrossbowKit(kitId: string): boolean {
+  return kitId.includes('crossbow');
+}
+
 export interface KnightPalette {
   armor: number;
   armorDark: number;
@@ -322,7 +346,7 @@ export class KnightModel {
     const weapon = new THREE.Group();
     torso.add(weapon);
     let shield: THREE.Group | null = null;
-    if (kitId === 'maceshield') {
+    if (isShieldKit(kitId)) {
       shield = new THREE.Group();
       torso.add(shield);
       const plate = mk(new THREE.CylinderGeometry(0.38, 0.38, 0.055, 18), cloth, shield, 0, 0, 0);
@@ -370,11 +394,12 @@ export class KnightModel {
       weapon.add(m);
       return m;
     };
-    if (kitId === 'maceshield') {
+    if (isShieldKit(kitId)) {
       // Mace: wooden shaft + flanged iron head.
       part(new THREE.CylinderGeometry(0.032, 0.038, 0.92, 8), leather, 0.34);
       part(new THREE.SphereGeometry(0.045, 8, 6), accent, 0.83);
-      const head = part(new THREE.IcosahedronGeometry(0.15, 0), steel, 0.98);
+      const heavy = kitId.includes('bulwark') || kitId.includes('oath');
+      const head = part(new THREE.IcosahedronGeometry(heavy ? 0.175 : 0.15, 0), steel, 0.98);
       head.scale.set(1.15, 1.25, 1.15);
       for (let i = 0; i < 6; i++) {
         const a = (i / 6) * Math.PI * 2;
@@ -389,6 +414,50 @@ export class KnightModel {
       part(new THREE.BoxGeometry(0.24, 0.045, 0.075), accent, 0.36);
       const blade = part(new THREE.BoxGeometry(0.085, 0.95, 0.028), std(0xa47d49, { rough: 0.8 }), 0.85);
       blade.scale.set(1, 1, 1);
+    } else if (isGreatswordKit(kitId)) {
+      // Greatsword: long grip, broad crossguard, massive glowing blade.
+      part(new THREE.CylinderGeometry(0.04, 0.046, 0.5, 8), leather, 0.14);
+      part(new THREE.SphereGeometry(0.07, 8, 6), accent, -0.13);
+      part(new THREE.BoxGeometry(0.52, 0.07, 0.095), accent, 0.42);
+      const blade = part(new THREE.BoxGeometry(0.135, 1.58, 0.048), this.bladeMat, 1.18);
+      blade.castShadow = true;
+      const tip = part(new THREE.ConeGeometry(0.07, 0.24, 4), this.bladeMat, 2.08);
+      tip.rotation.y = Math.PI / 4;
+      part(new THREE.BoxGeometry(0.032, 1.3, 0.054), std(p.steel, { metal: 0.9, rough: 0.2 }), 1.15);
+    } else if (isRiposteKit(kitId)) {
+      // Rapier: slender blade with swept guard.
+      part(new THREE.CylinderGeometry(0.028, 0.033, 0.28, 8), leather, 0.1);
+      part(new THREE.SphereGeometry(0.052, 8, 6), accent, -0.08);
+      part(new THREE.BoxGeometry(0.3, 0.04, 0.07), accent, 0.27);
+      const ring = part(new THREE.TorusGeometry(0.11, 0.018, 6, 14), accent, 0.42);
+      ring.rotation.x = Math.PI / 2;
+      const blade = part(new THREE.BoxGeometry(0.048, 1.24, 0.022), this.bladeMat, 0.94);
+      blade.castShadow = true;
+      const tip = part(new THREE.ConeGeometry(0.028, 0.18, 4), this.bladeMat, 1.65);
+      tip.rotation.y = Math.PI / 4;
+    } else if (isSpearKit(kitId)) {
+      // Spear: long ash shaft with leaf-shaped tip.
+      part(new THREE.CylinderGeometry(0.028, 0.032, 1.95, 8), leather, 0.62);
+      part(new THREE.CylinderGeometry(0.036, 0.032, 0.12, 8), accent, 1.62);
+      const tip = part(new THREE.ConeGeometry(0.065, 0.34, 4), this.bladeMat, 1.84);
+      tip.rotation.y = Math.PI / 4;
+      part(new THREE.BoxGeometry(0.2, 0.035, 0.035), accent, 1.58, 0.02);
+    } else if (isAxeKit(kitId)) {
+      // Battle axe: heavy shaft with broad crescent head.
+      part(new THREE.CylinderGeometry(0.036, 0.04, 1.18, 8), leather, 0.36);
+      part(new THREE.BoxGeometry(0.34, 0.42, 0.075), steel, 0.98, 0.12);
+      const edge = part(new THREE.CylinderGeometry(0.22, 0.22, 0.07, 12, 1, false, 0, Math.PI), this.bladeMat, 0.98, 0.18);
+      edge.rotation.z = Math.PI / 2;
+      edge.rotation.y = 0;
+      part(new THREE.BoxGeometry(0.14, 0.16, 0.1), accent, 0.98, 0);
+    } else if (isCrossbowKit(kitId)) {
+      // Crossbow: wooden stock, horizontal bow limbs and bolt rail.
+      part(new THREE.BoxGeometry(0.09, 0.68, 0.11), leather, 0.3, 0.02);
+      const bow = part(new THREE.TorusGeometry(0.34, 0.026, 6, 18, Math.PI), steel, 0.62, 0.04);
+      bow.rotation.z = Math.PI;
+      bow.rotation.y = Math.PI / 2;
+      part(new THREE.BoxGeometry(0.025, 0.54, 0.025), accent, 0.42, 0.09);
+      part(new THREE.ConeGeometry(0.035, 0.16, 4), this.bladeMat, 0.78, 0.09).rotation.x = 0;
     } else {
       // Longsword: leather grip, gold crossguard, tapered blade with glow edge.
       part(new THREE.CylinderGeometry(0.035, 0.038, 0.3, 8), leather, 0.12);

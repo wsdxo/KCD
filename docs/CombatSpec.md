@@ -234,18 +234,23 @@ interface ParryDef {
 - 佯攻额外 8 体力、佯攻后摇 12 tick；
 - 输入缓冲 12 tick；身体半径 0.42m；场地半径 9m；
 - 流血：启用，阈值 0.85，间隔 30 tick，6 次脉冲，每层每次 2，最多 3 层。
-- `PVE_RULESET` 与 `DUEL_RULESET` 共用同一基础数值；PVE 装备/Perk/难度修正后续通过 Effect/Modifier 叠加。
+- `PVE_RULESET` 与 `DUEL_RULESET` 共用同一基础数值；PVE 固定单档口径由 `src/sim/pveProfile.ts` 控制，装备机制通过 `WeaponKitDef.mods` / `ArmorProfile.mods` 合并进 `CombatSim`（伤害倍率、护甲穿透、格挡/削血消耗、弹反窗口与返体、反击窗口伤害、吸血、持续生命回复、闪避无敌帧、移速、体力回复、固定减伤、最大生命/体力）。在线决斗使用标准化长剑 + 棉甲，不携带 PVE 装备机制。
 
 ## 8. 已落地代码与测试
 
 - `src/core/vec2.ts`：Vec2 数学、角度/射线辅助。
 - `src/data/combatTypes.ts`：正式 schema、输入、状态、事件类型。
 - `src/data/commonActions.ts`：破防/闪避动作、默认弹反参数。
-- `src/data/weapons/longsword.ts`、`maceshield.ts`：两套武器帧数据与连招。
-- `src/data/armor.ts`、`src/data/rulesets.ts`：护甲乘数与规则集。
+- `src/data/weapons/longsword.ts`、`maceShield.ts`、`spear.ts`、`axe.ts`、`crossbow.ts`：四套玩家基础招式 + 敌人专属手弩；`weapons/variants.ts` 派生 T2–T4 分档武器。
+- `src/data/armor.ts`、`rulesets.ts`、`gear.ts`、`perks.ts`：护甲乘数、规则集、装备/Perk 内容数据；解锁、熟练度、耐久与配装规则位于 `src/sim/progression.ts`。
+- `src/sim/pveEncounters.ts`、`patrol.ts`：营地/试炼/巡逻遭遇与纯巡逻状态机；客户端只负责事件适配与表现。
 - `src/data/validate.ts`：内容静态校验。
 - `src/sim/combatSim.ts`：固定 tick 模拟核心（输入缓冲、动作、弹反、格挡、破防、闪避、连招、流血、同时结算、回合结束）。
-- `tests/combat.test.ts`：20 项无头测试，覆盖：内容校验、命中形状、格挡/削体/破防、攻击吸附、弹反窗口边界、重击/破防/闪避交互、佯攻、连招提前量与缓冲过期、护甲与流血、同时命中平局、力竭恢复、锤盾霸体。
+- `src/client/combatSession.ts`：本地固定步长战斗循环与 HUD/威胁/回合结束适配，供 `worldMode.ts` 与 `arenaMode.ts` 的训练/在线战斗共用。
+- `src/client/encounterUI.ts`、`worldUI.ts`、`arenaTrainingUI.ts`、`arenaOnlineUI.ts`、`arenaHubUI.ts`、`loreUI.ts`、`mapUI.ts`、`noticeUI.ts`、`logicPuzzleUI.ts`、`deadlockPuzzleUI.ts`、`beaconPuzzleUI.ts`：世界/遭遇弹窗与 HUD、训练面板与统计、在线结算/连接中断弹窗与 HUD、任务/手稿/地图与知识机关视图。
+- `src/client/worldEncounter.ts`、`worldEncounterSim.ts`、`worldEncounterResult.ts`、`arenaTrainingMode.ts`、`arenaOnlineMode.ts`、`arenaStage.ts`：PVE 遭遇、训练场与在线对局控制器；`worldMode.ts` 与 `arenaMode.ts` 只保留探索/hub 编排。
+- `src/client/save.ts`、`src/online/protocol.ts`、`server/server.ts`：v2 存档信封与迁移、在线协议判别联合与运行时校验、权威房间循环。
+- `tests/combat.test.ts`（20 项）、`tests/gear.test.ts`（9 项）、`tests/pveProfile.test.ts`（3 项）、`tests/progression.test.ts`（3 项）、`tests/save.test.ts`（5 项）、`tests/server.test.ts`（3 项）与 `tests/architecture.test.ts`（4 项）：覆盖既有战斗规则、内容校验（含长枪/战斧/手弩招式）、装备/成长机制、巡逻状态机、遭遇与 AI 配置、存档迁移、在线协议与房间、分层依赖、运行时 `any` 卫生与文件行数预算。
 
 运行命令：
 
@@ -254,7 +259,7 @@ npm run typecheck
 npm test
 ```
 
-当前结果：TypeScript 严格类型检查通过；20/20 测试通过。
+当前结果：TypeScript 严格类型检查通过；全量 63/63 测试通过；`npm run check` 可一次完成类型检查、测试与构建。
 
 ## 9. 尚未实现（后续里程碑）
 

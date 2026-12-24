@@ -7,6 +7,7 @@
  *   node scripts/launch.mjs --stop         stop the background instance started by this launcher
  */
 import { spawn, spawnSync } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
 import net from 'node:net';
@@ -336,6 +337,7 @@ async function start() {
 
   const logFd = fs.openSync(logFile, 'w');
   say('正在后台启动游戏服务与在线决斗服务器…');
+  const quitToken = randomBytes(24).toString('hex');
   const child = spawn(process.execPath, ['server/dev.ts'], {
     cwd: root,
     detached: true,
@@ -346,6 +348,7 @@ async function start() {
       PORT: String(wsPort),
       UI_PORT: String(uiPort),
       LAUNCHER: '1',
+      KCD_LAUNCH_TOKEN: quitToken,
     },
   });
   let exited = false;
@@ -405,7 +408,7 @@ async function start() {
   say(`游戏：${url}`);
   say(`编辑器：${editor}`);
   say(`在线服务器：ws://127.0.0.1:${wsPort}/ws（已由 Vite 代理到同源 /ws）`);
-  say('关闭浏览器不会停止服务；要停止时双击「停止游戏.bat」，或在终端运行 npm run stop。');
+  say('游戏内「退出游戏」会保存进度并停止本地服务；也可以双击「停止游戏.bat」，或在终端运行 npm run stop。');
   openBrowser(url);
   return 0;
 }

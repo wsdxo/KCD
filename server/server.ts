@@ -8,6 +8,14 @@ import { DUEL_RULESET } from '../src/data/rulesets.ts';
 import { ARMOR_PROFILES } from '../src/data/armor.ts';
 import { LONGSWORD_KIT } from '../src/data/weapons/longsword.ts';
 import type { InputCommand, Lane, PressKind, SimEvent } from '../src/data/combatTypes.ts';
+import {
+  parseClientMessage,
+  type InputMessage,
+  type MatchedMessage,
+  type RematchStartMessage,
+  type ServerMessage,
+  type Side,
+} from '../src/online/protocol.ts';
 
 const STANDARD_CONTENT = {
   kits: { longsword: LONGSWORD_KIT },
@@ -20,8 +28,6 @@ const BEST_OF = 5;
 const WIN_ROUNDS = Math.ceil(BEST_OF / 2);
 const ROUND_OVER_TICKS = 100;
 const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-
-type Side = 'p1' | 'p2';
 
 interface Client {
   id: number;
@@ -84,7 +90,7 @@ function makeSim(): CombatSim {
   });
 }
 
-function send(ws: WebSocket, msg: unknown): void {
+function send(ws: WebSocket, msg: ServerMessage): void {
   if (ws.readyState === WebSocket.OPEN) {
     try {
       ws.send(JSON.stringify(msg));
@@ -92,20 +98,6 @@ function send(ws: WebSocket, msg: unknown): void {
       /* socket closing */
     }
   }
-}
-
-function sanitizeMove(raw: unknown): { x: number; z: number } {
-  const m = (raw ?? {}) as { x?: unknown; z?: unknown };
-  let x = typeof m.x === 'number' && Number.isFinite(m.x) ? m.x : 0;
-  let z = typeof m.z === 'number' && Number.isFinite(m.z) ? m.z : 0;
-  x = Math.max(-1, Math.min(1, x));
-  z = Math.max(-1, Math.min(1, z));
-  const l = Math.hypot(x, z);
-  if (l > 1) {
-    x /= l;
-    z /= l;
-  }
-  return { x, z };
 }
 
 function resetPlayerInputs(room: Room): void {
@@ -166,7 +158,7 @@ export function startDuelServer(port = 8787): { httpServer: http.Server; close: 
     if (idx >= 0) queue.splice(idx, 1);
   }
 
-  function broadcast(room: Room, msg: unknown): void {
+  function broadcast(room: Room, msg: ServerMessage): void {
     for (const p of room.players) send(p.client.ws, msg);
   }
 
@@ -190,7 +182,7 @@ export function startDuelServer(port = 8787): { httpServer: http.Server; close: 
     });
   }
 
-  function matchedInfo(room: Room, slot: PlayerSlot): Record<string, unknown> {
+  function matchedInfo(room: Room, slot: PlayerSlot): MatchedMessage {
     const other = room.players.find((p) => p.you !== slot.you);
     return {
       t: 'matched',
@@ -267,14 +259,15 @@ export function startDuelServer(port = 8787): { httpServer: http.Server; close: 
     resetPlayerInputs(room);
     for (const slot of room.players) {
       const other = room.players.find((p) => p.you !== slot.you);
-      send(slot.client.ws, {
+      const msg: RematchStartMessage = {
         t: 'rematchStart',
         roomId: room.code,
         you: slot.you,
         opponentName: other?.client.name ?? '另一位归序者',
         yourKit: 'longsword',
         opponentKit: 'longsword',
-      });
+      };
+      send(slot.client.ws, msg);
     }
     startRoomLoop(room);
     console.log(`[room ${room.code}] rematch started`);
@@ -450,8 +443,8 @@ export function startDuelServer(port = 8787): { httpServer: http.Server; close: 
     console.log(`[room ${code}] created by ${client.name}`);
   }
 
-  function handleJoin(client: Client, rawCode: unknown): void {
-    const code = String(rawCode ?? '').trim().toUpperCase();
+  function handleJoin(client: Client, rawCode: string): void {
+    const code = rawCode.trim().toUpperCase();
     if (!code) {
       send(client.ws, { t: 'error', message: '请输入房间码' });
       return;
@@ -479,22 +472,17 @@ export function startDuelServer(port = 8787): { httpServer: http.Server; close: 
     startMatch(room);
   }
 
-  function handleInput(client: Client, msg: any): void {
+  function handleInput(client: Client, msg: InputMessage): void {
     const room = client.room;
     if (!room || room.phase !== 'playing' || !client.you) return;
     const slot = room.players.find((p) => p.client === client);
     if (!slot) return;
-    const rawInput = (msg?.input ?? {}) as {
-      move?: unknown;
-      stance?: unknown;
-      press?: Record<string, unknown>;
-    };
-    slot.lastMove = sanitizeMove(rawInput.move);
-    const st = rawInput.stance;
-    slot.stance = st === 'left' || st === 'top' || st === 'right' ? st : 'top';
-    if (rawInput.press && typeof rawInput.press === 'object') {
+    const input = msg.input;
+    slot.lastMove = input.move;
+    slot.stance = input.stance;
+    if (input.press) {
       for (const k of PRESS_KEYS) {
-        if (rawInput.press[k] === true) slot.pendingPress[k] = true;
+        if (input.press[k] === true) slot.pendingPress[k] = true;
       }
     }
   }
@@ -516,18 +504,11 @@ export function startDuelServer(port = 8787): { httpServer: http.Server; close: 
   }
 
   function handleMessage(client: Client, raw: string): void {
-    let msg: any;
-    try {
-      msg = JSON.parse(raw);
-    } catch {
-      return;
-    }
-    if (!msg || typeof msg.t !== 'string') return;
+    const msg = parseClientMessage(raw);
+    if (!msg) return;
     switch (msg.t) {
       case 'hello':
-        if (typeof msg.name === 'string' && msg.name.trim()) {
-          client.name = msg.name.trim().slice(0, 24);
-        }
+        if (msg.name) client.name = msg.name;
         break;
       case 'quick':
         handleQuick(client);
@@ -548,7 +529,7 @@ export function startDuelServer(port = 8787): { httpServer: http.Server; close: 
         leaveCurrent(client);
         break;
       case 'ping':
-        send(client.ws, { t: 'pong', ts: typeof msg.ts === 'number' ? msg.ts : Date.now() });
+        send(client.ws, { t: 'pong', ts: msg.ts });
         break;
       default:
         break;
@@ -652,6 +633,8 @@ export function startDuelServer(port = 8787): { httpServer: http.Server; close: 
     httpServer,
     close: () => {
       for (const room of [...rooms.values()]) cleanupRoom(room);
+      for (const ws of clients.keys()) ws.terminate();
+      clients.clear();
       wss.close();
       httpServer.close();
     },

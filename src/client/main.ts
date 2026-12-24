@@ -118,15 +118,57 @@ function main(): void {
     Object.assign(progress, loaded ?? defaultProgress());
   };
 
+  const quitToken =
+    (document.querySelector('meta[name="kcd-quit-token"]') as HTMLMetaElement | null)?.content ?? '';
+  let quitting = false;
+
   const refreshTitle = (): void => {
     const saved = store.load();
     let meta = saved
-      ? `存档：主线阶段 ${saved.questStage} / 4 · 金币 ${saved.gold} · 已解机关 ${saved.lore.solvedPuzzles.length} / 3 · 手稿 ${saved.lore.readDocs.length} 篇`
+      ? `存档：主线阶段 ${saved.questStage} / 4 · 金币 ${saved.gold} · 已解机关 ${saved.lore.solvedPuzzles.length} / 3 · 手稿 ${saved.lore.readDocs.length} 篇${saved.stats.trialsWon > 0 ? ` · 营地试炼 ${saved.stats.trialsWon} 次` : ''}`
       : '尚无存档 · 点击「开始旅程」进入边陲';
     if (isFromEditor()) meta += '\n已载入编辑器覆盖内容（?fromEditor）。';
     ui.showTitle(meta);
     ui.btnStartWorld.textContent = saved ? '继续旅程' : '开始旅程';
   };
+
+  async function quitGame(): Promise<void> {
+    if (quitting) return;
+    quitting = true;
+    raw.setAutoLock(false);
+    raw.exitLock();
+    ui.closeModal(true);
+    if (worldMode) {
+      worldMode.saveNow();
+      worldMode.active = false;
+    }
+    if (arenaMode) arenaMode.prepareQuit();
+    save();
+
+    let serverStopped = false;
+    if (quitToken) {
+      try {
+        const res = await fetch('/__kcd/quit', {
+          method: 'POST',
+          headers: { 'x-kcd-quit-token': quitToken },
+          keepalive: true,
+        });
+        serverStopped = res.ok;
+      } catch {
+        /* 一键启动器可能已退出；进度已保存，继续尝试关闭页面 */
+      }
+    }
+
+    try {
+      window.close();
+    } catch {
+      /* 浏览器可能不允许脚本关闭页面 */
+    }
+    window.setTimeout(() => {
+      if (document.hidden) return;
+      ui.showExitScreen(serverStopped);
+    }, serverStopped ? 320 : 200);
+  }
 
   function backToTitle(): void {
     if (worldMode) worldMode.active = false;
@@ -169,6 +211,7 @@ function main(): void {
       low,
       onOpenArena: () => openArenaFromWorld(),
       onExitToTitle: () => backToTitle(),
+      onQuitGame: () => void quitGame(),
     });
     worldMode = world;
     world.enter();
@@ -287,6 +330,37 @@ function main(): void {
     ui.openHelp();
   });
 
+  ui.btnQuitGame.addEventListener('click', () => {
+    armAudio();
+    const body = ui.openModal(`
+      <div class="kicker">QUIT GAME</div>
+      <h2>退出游戏？</h2>
+      <p>当前进度会先写入本地存档。通过一键启动器运行时，退出会同时停止本地后台服务，并尝试关闭当前页面。</p>
+      <p class="muted">如果浏览器阻止网页关闭标签页，会显示“已保存并退出”提示，手动关闭该标签页即可。</p>
+      <div class="action-row">
+        <button class="btn primary" id="quit-confirm">保存并退出</button>
+        <button class="btn" id="quit-cancel">取消</button>
+      </div>
+    `);
+    body.querySelector('#quit-confirm')?.addEventListener('click', () => {
+      void quitGame();
+    });
+    body.querySelector('#quit-cancel')?.addEventListener('click', () => ui.closeModal());
+  });
+
+  ui.exitStay.addEventListener('click', () => {
+    quitting = false;
+    ui.hideExitScreen();
+    backToTitle();
+  });
+
+  const flushBeforeLeave = (): void => {
+    if (worldMode) worldMode.saveNow();
+    save();
+  };
+  window.addEventListener('pagehide', flushBeforeLeave);
+  window.addEventListener('beforeunload', flushBeforeLeave);
+
   refreshTitle();
 
   let last = performance.now();
@@ -370,11 +444,11 @@ function main(): void {
       ui.boot(100, '就绪');
       ui.bootDone();
       handleAutoStart();
-      (window as any).__kcdReady = true;
+      (window as unknown as Record<string, unknown>).__kcdReady = true;
     }
   };
 
-  (window as any).__kcd = {
+  (window as unknown as Record<string, unknown>).__kcd = {
     getScreen: () => screen,
     getProgress: () => progress,
     getWorld: () => worldMode,

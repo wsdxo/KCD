@@ -219,6 +219,13 @@ button, input { font-family: inherit; }
 .notice-item span { font-size: 12.5px; color: var(--dim); line-height: 1.6; display: block; }
 .notice-item.done { opacity: .65; border-color: rgba(143, 214, 164, .35); }
 
+/* ---------- exit screen ---------- */
+#exit-screen { position: absolute; inset: 0; z-index: 85; display: flex; align-items: center; justify-content: center; background: radial-gradient(ellipse at 50% 45%, rgba(24, 31, 44, .98), rgba(4, 6, 10, .99)); padding: 24px; }
+.exit-card { width: min(560px, 92vw); border: 1px solid rgba(214, 171, 91, .38); background: rgba(13, 17, 25, .94); box-shadow: 0 30px 90px rgba(0, 0, 0, .65); padding: 30px 34px 28px; }
+.exit-card h2 { font-family: var(--serif); font-size: 30px; letter-spacing: .1em; margin: 8px 0; color: #f5ead6; }
+.exit-card p { color: var(--dim); line-height: 1.75; margin: 8px 0; }
+.exit-card .action-row { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 18px; }
+
 /* ---------- puzzles / lore widgets ---------- */
 .puzzle-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-bottom: 4px; }
 .puzzle-head .domain { font-size: 11px; letter-spacing: .22em; color: var(--gold); }
@@ -271,8 +278,23 @@ button, input { font-family: inherit; }
 .armory-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 10px; }
 .armory-box { border: 1px solid var(--faint); padding: 13px 14px; background: rgba(255,255,255,.025); }
 .armory-box h3 { margin: 0 0 8px; }
-.armory-btn { display: block; width: 100%; text-align: left; margin-bottom: 6px; }
+.armory-btn { display: block; width: 100%; text-align: left; margin-bottom: 8px; line-height: 1.55; padding: 10px 11px; }
 .armory-btn.on { border-color: var(--gold); background: rgba(214, 171, 91, .15); }
+.armory-btn.locked { opacity: .5; cursor: not-allowed; filter: grayscale(.35); }
+.armory-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.armory-head b { font-size: 14px; letter-spacing: .06em; }
+.gear-tier { font-style: normal; font-size: 10px; letter-spacing: .08em; color: var(--gold2); border: 1px solid rgba(214, 171, 91, .35); padding: 1px 6px; white-space: nowrap; }
+.gear-role { font-size: 11px; color: var(--gold2); letter-spacing: .08em; margin: 1px 0 5px; }
+.gear-mech { display: flex; flex-direction: column; gap: 2px; margin-top: 6px; font-size: 11.5px; color: rgba(233, 226, 210, .72); }
+.gear-lock { margin-top: 6px; font-size: 11px; color: #ffb27d; letter-spacing: .03em; }
+.armory-stat { display: block; margin-top: 4px; font-size: 11px; color: rgba(233, 226, 210, .6); }
+.perk-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.perk-btn { display: block; text-align: left; padding: 9px 10px; line-height: 1.5; }
+.perk-btn.on { border-color: var(--gold); background: rgba(214, 171, 91, .14); }
+.perk-btn:disabled { opacity: .48; cursor: not-allowed; filter: grayscale(.3); }
+.perk-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 2px; }
+.perk-head b { font-size: 13px; letter-spacing: .05em; }
+.perk-head em { font-style: normal; font-size: 10px; color: var(--gold2); letter-spacing: .06em; }
 
 /* ---------- arena overlay bits ---------- */
 #online-banner { position: absolute; top: 82px; left: 50%; transform: translateX(-50%); padding: 6px 18px; background: var(--panel); border: 1px solid rgba(214, 171, 91, .35); font-size: 12px; letter-spacing: .12em; color: var(--gold2); z-index: 25; pointer-events: none; }
@@ -356,7 +378,7 @@ button, input { font-family: inherit; }
     <div id="combat-help">
       <b>左键/J</b> 轻击 · <b>右键/K</b> 重击 / 弹反<br />
       <b>F</b> 破防 · <b>Q</b> 佯攻 · <b>空格</b> 闪避<br />
-      <b>WASD</b> 移动 · <b>Tab</b> 切换目标<br />
+      <b>WASD</b> 移动 · <b>Tab</b> 切换目标 · <b>H</b> 绷带<br />
       看下方<b>来袭提示</b>：按 1 / 2 / 3 切同向架势自动格挡
     </div>
 
@@ -379,6 +401,7 @@ button, input { font-family: inherit; }
         <button id="btn-open-arena" class="btn">进入鉴律场（训练 / 匹配）</button>
         <button id="btn-open-editor" class="btn">打开可视化编辑器</button>
         <button id="btn-help" class="btn">操作说明</button>
+        <button id="btn-quit-game" class="btn">退出游戏</button>
       </div>
       <div id="title-meta" class="meta"></div>
     </div>
@@ -416,6 +439,19 @@ button, input { font-family: inherit; }
     <div class="modal-box">
       <button id="modal-close" aria-label="关闭">×</button>
       <div id="modal-body"></div>
+    </div>
+  </div>
+
+  <div id="exit-screen" class="hidden">
+    <div class="exit-card">
+      <div class="kicker">SAVED &amp; EXITED</div>
+      <h2 id="exit-title">进度已保存</h2>
+      <p id="exit-desc"></p>
+      <p class="muted" id="exit-sub"></p>
+      <div class="action-row">
+        <button id="exit-close" class="btn primary">关闭页面</button>
+        <button id="exit-stay" class="btn">返回标题</button>
+      </div>
     </div>
   </div>
 

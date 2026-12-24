@@ -25,7 +25,11 @@ export interface IncomingThreat {
   abilityId: string;
   category: 'attack' | 'guardBreak';
   lane: Lane;
+  /** Light attacks are fast blades; heavy attacks are slow blades. */
+  tempo: 'fast' | 'slow';
   ticks: number;
+  /** Ticks before impact in which this defender can turn RMB/K into a parry. */
+  parryWindow: number;
   /** 0 at attack start → 1 at the moment the pending hit lands. */
   progress: number;
   parryable: boolean;
@@ -60,7 +64,9 @@ export function getIncomingThreat(
       abilityId: rt.abilityId,
       category: rt.category,
       lane: rt.lane,
+      tempo: action.tags.includes('Action.Heavy') || action.category === 'guardBreak' ? 'slow' : 'fast',
       ticks: remaining,
+      parryWindow: sim.parryDetectFor(defender),
       progress: Math.max(0, Math.min(1, 1 - remaining / initial)),
       parryable: !!action.guard?.parryable,
       blockable: !!action.guard?.blockable,
@@ -108,7 +114,19 @@ export function combatantStatus(c: CombatantState, sim: CombatSim, isLocal = fal
     const cat = c.currentAction.category;
     const label =
       cat === 'attack'
-        ? `${c.kitId.includes('maceshield') ? '锤击' : '挥剑'}`
+        ? c.kitId.includes('greatsword')
+          ? '重剑劈砍'
+          : c.kitId.includes('maceshield')
+            ? '锤击'
+            : c.kitId.includes('crossbow')
+              ? '弩射'
+              : c.kitId.includes('spear')
+                ? '枪刺'
+                : c.kitId.includes('axe')
+                  ? '斧劈'
+            : c.kitId.includes('riposte')
+              ? '刺击'
+              : '挥剑'
         : cat === 'parry'
           ? '弹反架势'
           : cat === 'guardBreak'

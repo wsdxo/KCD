@@ -36,6 +36,7 @@ import type {
   StunKind,
   WeaponKitDef,
 } from '../data/combatTypes.ts';
+import { combineGearMods, type ResolvedGearMods } from './gearMods.ts';
 
 export interface CombatContent {
   kits: Record<string, WeaponKitDef>;
@@ -151,6 +152,8 @@ export class CombatSim {
   readonly armors: Record<string, ArmorProfile>;
   state: CombatSnapshot;
   lastEvents: SimEvent[] = [];
+  private readonly modsCache = new Map<string, ResolvedGearMods>();
+  private readonly combatantMods = new Map<string, ResolvedGearMods>();
 
   constructor(options: CombatSimOptions) {
     this.ruleset = options.ruleset;
@@ -165,6 +168,23 @@ export class CombatSim {
       if (!this.kits[f.kitId]) throw new Error(`Unknown kit: ${f.kitId}`);
       if (!this.armors[f.armorId]) throw new Error(`Unknown armor: ${f.armorId}`);
       const pos = f.pos ? copyVec2(f.pos) : vec2((i - (n - 1) / 2) * 2.4, 0);
+      const baseMods = this.getModsFor(f.kitId, f.armorId);
+      const mods = f.extraMods
+        ? combineGearMods({ mods: baseMods }, { mods: f.extraMods })
+        : baseMods;
+      this.combatantMods.set(f.id, mods);
+      const hpBonus = f.exactResources ? 0 : mods.maxHpBonus;
+      const staminaBonus = f.exactResources ? 0 : mods.maxStaminaBonus;
+      const maxHp = (f.maxHp ?? this.ruleset.maxHp) + hpBonus;
+      const maxStamina = (f.maxStamina ?? this.ruleset.maxStamina) + staminaBonus;
+      const hp =
+        f.hp != null
+          ? f.hp <= 0
+            ? 0
+            : Math.min(maxHp, f.hp + hpBonus)
+          : maxHp;
+      const stamina =
+        f.stamina != null ? Math.max(0, Math.min(maxStamina, f.stamina + staminaBonus)) : maxStamina;
       return {
         id: f.id,
         team: f.team,
@@ -173,10 +193,10 @@ export class CombatSim {
         pos,
         facing: f.facing ?? 0,
         stance: 'top',
-        hp: f.hp ?? f.maxHp ?? this.ruleset.maxHp,
-        maxHp: f.maxHp ?? this.ruleset.maxHp,
-        stamina: f.stamina ?? f.maxStamina ?? this.ruleset.maxStamina,
-        maxStamina: f.maxStamina ?? this.ruleset.maxStamina,
+        hp,
+        maxHp,
+        stamina,
+        maxStamina,
         alive: true,
         currentAction: null,
         stun: null,
@@ -210,6 +230,11 @@ export class CombatSim {
     return this.state.combatants.find((c) => c.id === id);
   }
 
+  /** Detection window (ticks) at which this combatant's RMB/K becomes a parry. */
+  parryDetectFor(c: CombatantState): number {
+    return this.parryTiming(c).detect;
+  }
+
   clone(): CombatSim {
     throw new Error('clone() is not implemented yet; use snapshot() for read-only copies');
   }
@@ -230,6 +255,7 @@ export class CombatSim {
       if (c.stun && tick >= c.stun.untilTick) c.stun = null;
       if (!c.alive) continue;
       this.tickEffects(c, tick, events);
+      if (c.hp > 0) this.tickRegen(c);
     }
     this.processDeaths(tick, events);
     this.checkRoundOver(tick, events);
@@ -246,7 +272,8 @@ export class CombatSim {
         tick - c.lastStaminaSpendTick >= this.ruleset.staminaRegenDelayTicks &&
         c.stamina < c.maxStamina
       ) {
-        c.stamina = Math.min(c.maxStamina, c.stamina + this.ruleset.staminaRegenPerTick);
+        const regen = this.ruleset.staminaRegenPerTick * this.getMods(c).staminaRegenMul;
+        c.stamina = Math.min(c.maxStamina, c.stamina + regen);
       }
     }
 
@@ -319,10 +346,10 @@ export class CombatSim {
     if (!rt) return;
     if (rt.category === 'parry') {
       const parry = this.getKit(c).parry;
-      if (tick - rt.startTick >= parry.stateTicks) {
+      if (tick - rt.startTick >= this.parryTiming(c).state) {
         c.currentAction = null;
         if (!rt.parrySucceeded) {
-          this.spendStamina(c, parry.whiffStaminaCost, tick);
+          this.spendStamina(c, parry.whiffStaminaCost * this.getMods(c).parryWhiffStaminaMul, tick);
           this.setStun(c, 'parryWhiff', parry.recoveryTicks, tick);
           events.push({ type: 'parry.whiff', tick, actor: c.id });
         }
@@ -358,6 +385,12 @@ export class CombatSim {
       }
     }
     c.effects = c.effects.filter((e) => e.pulsesLeft > 0);
+  }
+
+  private tickRegen(c: CombatantState): void {
+    if (c.hp <= 0 || c.hp >= c.maxHp) return;
+    const regen = this.getMods(c).hpRegenPerSec / 60;
+    if (regen > 0) c.hp = Math.min(c.maxHp, c.hp + regen);
   }
 
   // ---------------------------------------------------------------------------
@@ -524,9 +557,10 @@ export class CombatSim {
     mods: ActivationMods,
   ): boolean {
     if (!this.laneAllowed(ability.allowedLanes, lane)) return false;
-    if (c.stamina + EPS < ability.cost) return false;
+    const cost = this.abilityStaminaCost(c, ability);
+    if (c.stamina + EPS < cost) return false;
 
-    this.spendStamina(c, ability.cost, tick);
+    this.spendStamina(c, cost, tick);
     const action = this.getActionById(c, ability.action);
     const target = this.resolveTarget(c, input);
     if (target) {
@@ -627,7 +661,7 @@ export class CombatSim {
   }
 
   private hasIncomingParryWindow(c: CombatantState, tick: number, stance: Lane): boolean {
-    const detect = this.getKit(c).parry.detectPreTicks;
+    const detect = this.parryTiming(c).detect;
     for (const other of this.state.combatants) {
       if (!other.alive || other.team === c.team) continue;
       const rt = other.currentAction;
@@ -715,7 +749,7 @@ export class CombatSim {
     let mv = input.move;
     const len = Math.hypot(mv.x, mv.z);
     if (len > 1) mv = { x: mv.x / len, z: mv.z / len };
-    const step = (this.ruleset.moveSpeed * speedFactor) / 60;
+    const step = (this.ruleset.moveSpeed * speedFactor * this.getMods(c).moveSpeedMul) / 60;
     c.pos.x += mv.x * step;
     c.pos.z += mv.z * step;
   }
@@ -772,6 +806,14 @@ export class CombatSim {
       if (!rt || (rt.category !== 'attack' && rt.category !== 'guardBreak')) continue;
       const action = this.getAction(attacker, rt.abilityId);
       const effectiveAge = tick - rt.startTick + rt.skipTicks;
+      const mods = this.getMods(attacker);
+      const typeMul = action.tags.includes('Action.Heavy')
+        ? mods.heavyDamageMul
+        : action.tags.includes('Action.Light')
+          ? mods.lightDamageMul
+          : 1;
+      const riposteMul = attacker.riposteUntilTick >= tick ? mods.riposteDamageMul : 1;
+      const damageMul = rt.damageMul * mods.damageMul * typeMul * riposteMul;
 
       while (
         rt.hitTicksResolved < action.hitTicks.length &&
@@ -795,7 +837,7 @@ export class CombatSim {
             action,
             lane: rt.lane,
             rawDamage: action.damage?.amount ?? 0,
-            damageMul: rt.damageMul,
+            damageMul,
             damageType: action.damage?.type,
             region: action.damage?.region,
             dir: Math.hypot(dir.x, dir.z) > EPS ? dir : fallback,
@@ -815,13 +857,17 @@ export class CombatSim {
     const { attacker: a, defender: d, action } = req;
     const dca = d.currentAction;
     const armor = this.armors[d.armorId]!;
+    const attackerMods = this.getMods(a);
+    const defenderMods = this.getMods(d);
+    const reduceByFlat = (base: number, min = 1): number =>
+      Math.max(min, base - defenderMods.flatDamageReduction);
 
     // Dodge i-frames take priority over everything.
     if (dca?.category === 'dodge') {
       const dodgeAction = this.getAction(d, dca.abilityId);
       const w = dodgeAction.windows.iframes;
       const age = tick - dca.startTick;
-      if (w && age >= w[0] && age <= w[1]) {
+      if (w && age >= w[0] && age <= w[1] + defenderMods.dodgeIframesBonus) {
         return {
           req,
           outcome: 'evaded',
@@ -847,6 +893,7 @@ export class CombatSim {
     // Guard Break: no HP damage; beats guard/parry, trades with active attacks.
     if (req.category === 'guardBreak') {
       const gb = action.guardBreak!;
+      const staminaDamage = Math.max(1, Math.round(gb.staminaDamage * attackerMods.guardBreakMul));
       if (req.clash) {
         return {
           req,
@@ -867,7 +914,7 @@ export class CombatSim {
         outcome: defensive ? 'guardBroken' : 'stagger',
         damage: 0,
         rawDamage: 0,
-        staminaCost: gb.staminaDamage,
+        staminaCost: staminaDamage,
         stunKind: defensive ? 'guardBroken' : 'stagger',
         stunTicks: defensive ? gb.guardBrokenTicks : gb.staggerTicks,
         armored: false,
@@ -879,14 +926,15 @@ export class CombatSim {
     const guard = action.guard!;
     const region = req.region!;
     const damageType = req.damageType!;
-    const armorMult = armor.regions[region][damageType];
+    const armorRaw = armor.regions[region][damageType];
+    const armorMult =
+      armorRaw < 1 ? armorRaw + (1 - armorRaw) * attackerMods.armorPen : armorRaw;
     const raw = req.rawDamage * req.damageMul;
 
     // Parry: requires active parry state, matching lane, and parryable attack.
     if (guard.parryable && dca?.category === 'parry' && dca.lane === req.lane) {
-      const parry = this.getKit(d).parry;
       const age = tick - dca.startTick;
-      if (age < parry.stateTicks) {
+      if (age < this.parryTiming(d).state) {
         return {
           req,
           outcome: 'parried',
@@ -902,12 +950,16 @@ export class CombatSim {
 
     // Passive guard: lane must match, and defender must be allowed to guard.
     if (guard.blockable && this.canGuard(d, tick) && d.stance === req.lane) {
-      const blockCost = guard.blockStaminaCost;
+      const blockCost = Math.max(
+        1,
+        Math.round(guard.blockStaminaCost * defenderMods.blockCostTakenMul),
+      );
       if (d.stamina + EPS >= blockCost) {
-        const chip =
+        const chipBase =
           guard.chipRatio > 0 && raw > 0
-            ? Math.max(1, Math.round(raw * guard.chipRatio * armorMult))
+            ? Math.max(1, Math.round(raw * guard.chipRatio * armorMult * defenderMods.chipTakenMul))
             : 0;
+        const chip = chipBase > 0 ? reduceByFlat(chipBase, 0) : 0;
         return {
           req,
           outcome: 'blocked',
@@ -922,7 +974,7 @@ export class CombatSim {
         };
       }
       // Not enough stamina to block: full hit + guard broken.
-      const full = Math.max(1, Math.round(raw * armorMult));
+      const full = reduceByFlat(Math.max(1, Math.round(raw * armorMult)), 1);
       return {
         req,
         outcome: 'guardBrokenHit',
@@ -937,7 +989,7 @@ export class CombatSim {
       };
     }
 
-    const damage = Math.max(1, Math.round(raw * armorMult));
+    const damage = reduceByFlat(Math.max(1, Math.round(raw * armorMult)), 1);
     const bleed =
       this.ruleset.bleed.enabled &&
       damageType === 'slash' &&
@@ -995,6 +1047,10 @@ export class CombatSim {
       a.stats.hits += 1;
       a.stats.damageDealt += r.damage;
       d.stats.damageTaken += r.damage;
+      const lifesteal = this.getMods(a).lifestealPct;
+      if (lifesteal > 0 && r.damage > 0 && a.hp > 0 && a.hp < a.maxHp) {
+        a.hp = Math.min(a.maxHp, a.hp + Math.max(1, Math.round(r.damage * lifesteal)));
+      }
       push(d, r.pushback);
 
       if (outcome === 'guardBrokenHit') {
@@ -1039,7 +1095,10 @@ export class CombatSim {
       const parry = this.getKit(d).parry;
       d.currentAction = null;
       d.riposteUntilTick = tick + parry.riposteTicks;
-      d.stamina = Math.min(d.maxStamina, d.stamina + parry.successStaminaRefund);
+      d.stamina = Math.min(
+        d.maxStamina,
+        d.stamina + parry.successStaminaRefund + this.getMods(d).parryRefundBonus,
+      );
       d.stats.parries += 1;
       a.currentAction = null;
       this.setStun(a, 'parried', parry.attackerStunTicks, tick);
@@ -1139,6 +1198,40 @@ export class CombatSim {
   // ---------------------------------------------------------------------------
   // Content lookups & targets
   // ---------------------------------------------------------------------------
+
+  private getModsFor(kitId: string, armorId: string): ResolvedGearMods {
+    const key = `${kitId}|${armorId}`;
+    let mods = this.modsCache.get(key);
+    if (!mods) {
+      mods = combineGearMods(this.kits[kitId], this.armors[armorId]);
+      this.modsCache.set(key, mods);
+    }
+    return mods;
+  }
+
+  private getMods(c: CombatantState): ResolvedGearMods {
+    return this.combatantMods.get(c.id) ?? this.getModsFor(c.kitId, c.armorId);
+  }
+
+  private parryTiming(c: CombatantState): { detect: number; state: number } {
+    const parry = this.getKit(c).parry;
+    const bonus = this.getMods(c).parryDetectBonus;
+    const detect = Math.max(0, parry.detectPreTicks + bonus);
+    // Accepted parry must remain active until the hit it was started for.
+    const state = Math.max(detect, parry.stateTicks + bonus);
+    return { detect, state };
+  }
+
+  private abilityStaminaCost(c: CombatantState, ability: AbilityDef): number {
+    const mods = this.getMods(c);
+    const mul =
+      ability.input === 'light'
+        ? mods.lightStaminaMul
+        : ability.input === 'heavy'
+          ? mods.heavyStaminaMul
+          : 1;
+    return Math.max(1, Math.round(ability.cost * mul * 10) / 10);
+  }
 
   private getKit(c: CombatantState): WeaponKitDef {
     return this.kits[c.kitId]!;
