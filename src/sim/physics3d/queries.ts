@@ -75,7 +75,74 @@ function rayCastBody(body: RigidBodyState, origin: Vec3, dir: Vec3): RayHit | nu
   if (shape.kind === 'box') {
     return rayCastBox(body, origin, dir);
   }
+  if (shape.kind === 'capsule') {
+    return rayCastCapsule(body, origin, dir, shape.radius, shape.halfHeight);
+  }
   return null;
+}
+
+/** Ray vs capsule (axis along local Y): infinite cylinder body plus two sphere caps. */
+function rayCastCapsule(
+  body: RigidBodyState,
+  origin: Vec3,
+  dir: Vec3,
+  radius: number,
+  halfHeight: number,
+): RayHit | null {
+  const q = body.rotation;
+  const invQ = { x: -q.x, y: -q.y, z: -q.z, w: q.w };
+  const o = quatRotateVec3(invQ, subVec3(origin, body.position));
+  const d = quatRotateVec3(invQ, dir);
+  const r2 = radius * radius;
+  const a = d.x * d.x + d.z * d.z;
+  const b = o.x * d.x + o.z * d.z;
+  const c = o.x * o.x + o.z * o.z - r2;
+  let bestT = Infinity;
+  let nx = 0;
+  let ny = 0;
+  let nz = 0;
+  if (a > 1e-12) {
+    const disc = b * b - a * c;
+    if (disc >= 0) {
+      const t = (-b - Math.sqrt(disc)) / a;
+      const y = o.y + d.y * t;
+      if (t >= 0 && y >= -halfHeight && y <= halfHeight) {
+        bestT = t;
+        const px = o.x + d.x * t;
+        const pz = o.z + d.z * t;
+        nx = px / radius;
+        ny = 0;
+        nz = pz / radius;
+      }
+    }
+  }
+  for (const capY of [-halfHeight, halfHeight]) {
+    const ox = o.x;
+    const oy = o.y - capY;
+    const oz = o.z;
+    const bb = ox * d.x + oy * d.y + oz * d.z;
+    const cc = ox * ox + oy * oy + oz * oz - r2;
+    const disc = bb * bb - cc;
+    if (disc < 0) continue;
+    const t = -bb - Math.sqrt(disc);
+    if (t < 0 || t >= bestT) continue;
+    if (capY === -halfHeight || capY === halfHeight) {
+      const yAt = o.y + d.y * t;
+      if (yAt >= -halfHeight && yAt <= halfHeight) continue;
+      bestT = t;
+      nx = (ox + d.x * t) / radius;
+      ny = (oy + d.y * t) / radius;
+      nz = (oz + d.z * t) / radius;
+    }
+  }
+  if (!Number.isFinite(bestT)) return null;
+  const point = addScaledVec3(origin, dir, bestT);
+  const normal = normalizeVec3(quatRotateVec3(q, { x: nx, y: ny, z: nz }), {
+    x: 0,
+    y: 1,
+    z: 0,
+  });
+  return { bodyId: body.id, t: bestT, point, normal, userData: body.userData };
 }
 
 function planeNormal(body: RigidBodyState): Vec3 {

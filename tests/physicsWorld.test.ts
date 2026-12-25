@@ -4,6 +4,8 @@ import { PhysicsWorld } from '../src/sim/physics3d/world.ts';
 import { DEFAULT_PHYSICS_CONFIG } from '../src/sim/physics3d/types.ts';
 import type { BodyId } from '../src/sim/physics3d/types.ts';
 import { CapsuleController } from '../src/sim/physics3d/controller.ts';
+import { stepXpbd, type XpbdDistanceConstraint, type XpbdParticle } from '../src/sim/physics3d/xpbd.ts';
+import { contactPoolSize } from '../src/sim/physics3d/pool.ts';
 
 const PLANE = {
   type: 'static' as const,
@@ -159,6 +161,25 @@ test('world: raycast hits plane, box and sphere in nearest order and supports fi
   assert.ok(Math.abs(second.t - 6.5) < 1e-9);
 });
 
+test('world: raycast hits capsule body and top/bottom sphere caps', () => {
+  const world = new PhysicsWorld({ enableSleep: false });
+  world.createBody({
+    type: 'static',
+    shape: { kind: 'capsule', radius: 0.4, halfHeight: 0.6 },
+    position: { x: 0, y: 1, z: 0 },
+  });
+  const side = world.rayCast({ x: -3, y: 1, z: 0 }, { x: 1, y: 0, z: 0 }, 10);
+  assert.ok(side);
+  assert.ok(Math.abs(side.t - 2.6) < 1e-9);
+  assert.ok(side.normal.x < -0.99);
+  const top = world.rayCast({ x: 0, y: 3, z: 0 }, { x: 0, y: -1, z: 0 }, 10);
+  assert.ok(top);
+  assert.ok(Math.abs(top.t - 1) < 1e-9);
+  assert.ok(top.normal.y > 0.99);
+  const miss = world.rayCast({ x: 2, y: 3, z: 0 }, { x: 0, y: -1, z: 0 }, 10);
+  assert.equal(miss, null);
+});
+
 test('world: identical input produces identical state hashes across runs', () => {
   const run = () => {
     const world = new PhysicsWorld({ enableSleep: true });
@@ -186,6 +207,48 @@ test('world: identical input produces identical state hashes across runs', () =>
   assert.ok(new Set(a.hashes).size > 100);
 });
 
+test('xpbd: rigid distance converges, compliance is stable across iterations', () => {
+  const make = (iterations: number, compliance: number) => {
+    const particles: XpbdParticle[] = [
+      { pos: { x: 0, y: 0, z: 0 }, prev: { x: 0, y: 0, z: 0 }, vel: { x: 0, y: 0, z: 0 }, invMass: 0 },
+      { pos: { x: 2, y: 0, z: 0 }, prev: { x: 2, y: 0, z: 0 }, vel: { x: 0, y: 0, z: 0 }, invMass: 1 },
+    ];
+    const constraints: XpbdDistanceConstraint[] = [
+      { a: 0, b: 1, rest: 1, compliance, lambda: 0 },
+    ];
+    stepXpbd(particles, constraints, 1 / 60, { gravityY: 0, iterations });
+    return particles[1]!.pos.x;
+  };
+  assert.ok(Math.abs(make(4, 0) - 1) < 0.02, `rigid ${make(4, 0)}`);
+  const soft4 = make(4, 0.05);
+  const soft10 = make(10, 0.05);
+  assert.ok(soft4 > 1, `soft should stretch: ${soft4}`);
+  assert.ok(Math.abs(soft4 - soft10) < 0.08, `compliance drifted: ${soft4} vs ${soft10}`);
+});
+
+test('contact pool size stabilizes across repeated ticks', () => {
+  const world = new PhysicsWorld({ enableSleep: false });
+  world.createBody(PLANE);
+  for (let i = 0; i < 3; i++) {
+    world.createBody({
+      type: 'dynamic',
+      shape: { kind: 'box', halfExtents: { x: 0.5, y: 0.5, z: 0.5 } },
+      position: { x: 0, y: 0.5 + i, z: 0 },
+      friction: 0.8,
+      restitution: 0,
+      linearDamping: 0,
+      angularDamping: 0,
+    });
+  }
+  for (let i = 0; i < 30; i++) world.step(1 / 60);
+  const size = contactPoolSize();
+  const manifoldSize = world.manifoldPoolSize();
+  assert.ok(size > 0);
+  for (let i = 0; i < 60; i++) world.step(1 / 60);
+  assert.equal(contactPoolSize(), size);
+  assert.equal(world.manifoldPoolSize(), manifoldSize);
+});
+
 test('capsule controller: stands on plane, stops at wall, and slides along it', () => {
   const world = new PhysicsWorld({ enableSleep: false });
   world.createBody(PLANE);
@@ -209,4 +272,32 @@ test('capsule controller: stands on plane, stops at wall, and slides along it', 
   assert.ok(slide.position.z > 1.5, `slide z=${slide.position.z}`);
   assert.ok(slide.velocity.z > 1.9, `slide velocity=${slide.velocity.z}`);
   assert.ok(Math.abs(slide.velocity.x) < 0.05);
+});
+
+test('world: capsule shape cast finds thin wall without tunnelling', () => {
+  const world = new PhysicsWorld({ enableSleep: false });
+  const wall = world.createBody({
+    type: 'static',
+    shape: { kind: 'box', halfExtents: { x: 0.1, y: 1, z: 1 } },
+    position: { x: 2, y: 1, z: 0 },
+  });
+  const hit = world.shapeCastCapsule(
+    { x: -2, y: 1, z: 0 },
+    { x: 2, y: 1, z: 0 },
+    0.4,
+    0.6,
+  );
+  assert.ok(hit);
+  assert.equal(hit.bodyId, wall);
+  assert.ok(Math.abs(hit.t - 0.875) < 0.01, `t=${hit.t}`);
+  assert.ok(hit.normal.x < -0.99);
+  const sphereHit = world.shapeCastSphere({ x: -2, y: 1, z: 0 }, { x: 2, y: 1, z: 0 }, 0.4);
+  assert.ok(sphereHit && Math.abs(sphereHit.t - 0.875) < 0.01);
+  const boxHit = world.shapeCastBox(
+    { x: 0.3, y: 0.3, z: 0.3 },
+    { x: -2, y: 1, z: 0 },
+    { x: 2, y: 1, z: 0 },
+  );
+  assert.ok(boxHit && Math.abs(boxHit.t - 0.9) < 0.01);
+  assert.deepEqual(world.overlapShape({ kind: 'sphere', radius: 0.2 }, { x: 2, y: 1, z: 0 }), [wall]);
 });

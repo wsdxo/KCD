@@ -54,10 +54,10 @@
 - [x] 试炼之律 · 习律傀儡（Q-learning 网格 + 奖励塑形）
 - [x] 言灵之律 · 回声神谕（上下文/证据/幻觉/来源冲突）
 - [x] 世界接入与视觉地标（4 个交互点 + 程序化地标 + 存档 `solvedPuzzles`）
-- [x] 文档、全量测试与冒烟（`npm run check`：130/130；`npm run smoke` 覆盖四机关与时钟）
+- [x] 文档、全量测试与冒烟（`npm run check`：137/137；`npm run smoke` 覆盖四机关与时钟）
 
 ## 4. 后续 v1.1「物理战斗」（架构已定，首片已落地）
 
 - 架构基线：[PhysicsEngineSpec.md](./PhysicsEngineSpec.md)，覆盖确定性 3D 战斗物理内核、重量/力量与有效质量、Soft Step 求解、PvE 击飞与 PvP 水平击退、可破坏物、弩箭 CCD、视觉物理、性能预算与 P0–P8 实现顺序。
 - 参考资料：[PhysicsReferences.md](./PhysicsReferences.md)，按书籍、GDC 演讲、论文、开源源码与实现主题整理，并给出每章的阅读顺序。
-- 当前状态（2026-12-25）：P0–P3、P4 冲量击退（普通命中/格挡/破防的水平位移改由 `冲量 / 有效质量` 与衰减滑动）、P5 可破坏物/弹道/障碍、P6 视觉物理均已落地；P7 已完成基准脚本与哈希/起止位置/候选对缓冲复用，`bench:physics` 当前 12 活跃体 p95≈0.3ms，`npm run check` 130/130、`npm run smoke` 通过；P7 深度零分配与 P8 继续推进。
+- 当前状态（2026-12-25）：P0–P6 全部物理功能、P7 标量求解/接触点与流形池/基准、P8 capsule 射线、球/盒/胶囊 shape cast、overlapShape、XPBD 距离约束与通用凸体 GJK/EPA 后备已落地；`npm run check` 137/137；剩余仅可选性能微调与前沿后端扩展。

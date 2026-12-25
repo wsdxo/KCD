@@ -8,7 +8,8 @@ export type ShapeDesc =
   | { kind: 'sphere'; radius: number }
   | { kind: 'capsule'; radius: number; halfHeight: number }
   | { kind: 'box'; halfExtents: Vec3 }
-  | { kind: 'plane'; normal: Vec3; offset: number };
+  | { kind: 'plane'; normal: Vec3; offset: number }
+  | { kind: 'convexHull'; points: readonly Vec3[] };
 
 export interface BodyDesc {
   type: BodyType;

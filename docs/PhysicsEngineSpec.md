@@ -3,7 +3,7 @@
 > 状态：架构基线 v1.0，2026-12-25 定稿；实现按 P0–P8 持续推进，当前进度见下方“实现进展”。
 > 适用范围：`src/sim` 的确定性 3D 战斗物理内核，以及 `src/client` 的视觉物理层。
 > 配套资料：[PhysicsReferences.md](./PhysicsReferences.md)（按主题整理的书籍、GDC 演讲、论文、开源源码与阅读顺序）。
-> 实现进展（2026-12-25）：PvP `finisher` 受限击飞、P0–P2 刚体核心、P3 装备属性/存档 v3/胶囊控制器、P4 水平击退冲量模型、P5 可破坏物/弹道/障碍/弹体同步、P6 视觉物理、P7 基准与缓冲复用初版均已落地，见 [docs/physics/00-overview.md](./physics/00-overview.md)。P7 深度零分配与 P8 继续推进。
+> 实现进展（2026-12-25）：P0–P6 全部物理功能、P7 标量求解/接触点与流形池/基准、P8 capsule 射线、球/盒/胶囊 shape cast、overlapShape、XPBD 距离约束与通用凸体 GJK/EPA 后备已落地，见 [docs/physics/00-overview.md](./physics/00-overview.md)。剩余仅可选性能微调与前沿后端扩展。
 
 ## 1. 目标与边界
 

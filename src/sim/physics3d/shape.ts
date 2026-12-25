@@ -32,6 +32,23 @@ export function boxAxes(rotation: Quat): [Vec3, Vec3, Vec3] {
 
 export function computeShapeAabb(shape: ShapeDesc, position: Vec3, rotation: Quat): Aabb | null {
   if (shape.kind === 'plane') return null;
+  if (shape.kind === 'convexHull') {
+    if (shape.points.length === 0) {
+      return { min: { ...position }, max: { ...position } };
+    }
+    let minX = Infinity, minY = Infinity, minZ = Infinity;
+    let maxX = -Infinity, maxY = -Infinity, maxZ = -Infinity;
+    for (const local of shape.points) {
+      const p = addVec3(position, quatRotateVec3(rotation, local));
+      minX = Math.min(minX, p.x);
+      minY = Math.min(minY, p.y);
+      minZ = Math.min(minZ, p.z);
+      maxX = Math.max(maxX, p.x);
+      maxY = Math.max(maxY, p.y);
+      maxZ = Math.max(maxZ, p.z);
+    }
+    return { min: { x: minX, y: minY, z: minZ }, max: { x: maxX, y: maxY, z: maxZ } };
+  }
   if (shape.kind === 'sphere') {
     return aabbFromCenterHalfExtents(position, { x: shape.radius, y: shape.radius, z: shape.radius });
   }
@@ -72,6 +89,16 @@ export function computeMassProperties(
 ): MassProperties {
   if (shape.kind === 'plane') {
     return { mass: 0, invMass: 0, inertia: copyVec3({ x: 0, y: 0, z: 0 }), invInertia: { x: 0, y: 0, z: 0 } };
+  }
+  if (shape.kind === 'convexHull') {
+    let hx = 0, hy = 0, hz = 0;
+    for (const local of shape.points) {
+      hx = Math.max(hx, Math.abs(local.x));
+      hy = Math.max(hy, Math.abs(local.y));
+      hz = Math.max(hz, Math.abs(local.z));
+    }
+    const pseudo: ShapeDesc = { kind: 'box', halfExtents: { x: Math.max(0.05, hx), y: Math.max(0.05, hy), z: Math.max(0.05, hz) } };
+    return computeMassProperties(pseudo, density, massOverride);
   }
   let volume: number;
   let inertiaFactor: (m: number) => Vec3;

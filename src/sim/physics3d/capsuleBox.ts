@@ -11,6 +11,7 @@ import type { Quat } from '../../core/quat.ts';
 import { quatConjugate, quatRotateVec3 } from '../../core/quat.ts';
 import type { ContactPoint, ShapeDesc } from './types.ts';
 import { capsuleEndpoints } from './shape.ts';
+import { acquireContactPoint } from './pool.ts';
 
 export interface BoxWorld {
   position: Vec3;
@@ -24,19 +25,7 @@ export interface CapsuleBoxResult {
 }
 
 function makePoint(position: Vec3, separation: number, featureId: number): ContactPoint {
-  return {
-    position,
-    separation,
-    featureId,
-    normalImpulse: 0,
-    tangentImpulse1: 0,
-    tangentImpulse2: 0,
-    restitutionBias: 0,
-    rAx: 0, rAy: 0, rAz: 0,
-    rBx: 0, rBy: 0, rBz: 0,
-    normalMass: 0, tangentMass1: 0, tangentMass2: 0,
-    softBias: 0,
-  };
+  return acquireContactPoint(position, separation, featureId);
 }
 
 /**

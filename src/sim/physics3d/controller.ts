@@ -8,6 +8,7 @@ import {
 } from '../../core/vec3.ts';
 import { quatIdentity } from '../../core/quat.ts';
 import { collideShapes } from './narrowphase.ts';
+import { beginContactPoolTick } from './pool.ts';
 import { computeShapeAabb } from './shape.ts';
 import type { PhysicsWorld } from './world.ts';
 import type { RigidBodyState, ShapeDesc } from './types.ts';
@@ -78,6 +79,7 @@ export class CapsuleController {
         let deepest = 0;
         let pushNormal: Vec3 | null = null;
         const candidates = this.candidatesAt(position);
+        beginContactPoolTick();
         for (const body of candidates) {
           const result = collideShapes(
             this.shape,

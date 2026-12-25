@@ -15,6 +15,8 @@ import { quatConjugate, quatRotateVec3 } from '../../core/quat.ts';
 import type { ContactPoint, ShapeDesc } from './types.ts';
 import { boxAxes, capsuleEndpoints } from './shape.ts';
 import { collideCapsuleBox, type BoxWorld } from './capsuleBox.ts';
+import { acquireContactPoint } from './pool.ts';
+import { collideConvex } from './gjk.ts';
 
 export interface CollisionResult {
   normal: Vec3;
@@ -27,19 +29,7 @@ interface PlaneWorld {
 }
 
 function makePoint(position: Vec3, separation: number, featureId: number): ContactPoint {
-  return {
-    position,
-    separation,
-    featureId,
-    normalImpulse: 0,
-    tangentImpulse1: 0,
-    tangentImpulse2: 0,
-    restitutionBias: 0,
-    rAx: 0, rAy: 0, rAz: 0,
-    rBx: 0, rBy: 0, rBz: 0,
-    normalMass: 0, tangentMass1: 0, tangentMass2: 0,
-    softBias: 0,
-  };
+  return acquireContactPoint(position, separation, featureId);
 }
 
 function flip(result: CollisionResult): CollisionResult {
@@ -163,6 +153,33 @@ function boxPlane(box: BoxWorld, plane: PlaneWorld, margin: number): CollisionRe
     points: found
       .slice(0, 4)
       .map((p) => makePoint(p.position, p.separation, p.featureId)),
+  };
+}
+
+function hullPlane(
+  hull: Extract<ShapeDesc, { kind: 'convexHull' }>,
+  pos: Vec3,
+  rot: Quat,
+  plane: PlaneWorld,
+  margin: number,
+): CollisionResult | null {
+  const found: Array<{ position: Vec3; separation: number; featureId: number }> = [];
+  for (let i = 0; i < hull.points.length; i++) {
+    const p = addVec3(pos, quatRotateVec3(rot, hull.points[i]!));
+    const d = dotVec3(plane.normal, p) - plane.offset;
+    if (d <= margin) {
+      found.push({
+        position: addScaledVec3(p, plane.normal, -d * 0.5),
+        separation: d,
+        featureId: i + 1,
+      });
+    }
+  }
+  if (found.length === 0) return null;
+  found.sort((a, b) => a.separation - b.separation || a.featureId - b.featureId);
+  return {
+    normal: negateVec3(plane.normal),
+    points: found.slice(0, 4).map((p) => makePoint(p.position, p.separation, p.featureId)),
   };
 }
 
@@ -503,6 +520,24 @@ export function collideShapes(
   rotB: Quat,
   speculativeMargin = 0.2,
 ): CollisionResult | null {
+  if (shapeA.kind === 'convexHull' || shapeB.kind === 'convexHull') {
+    if (shapeA.kind === 'convexHull' && shapeB.kind === 'plane') {
+      return hullPlane(shapeA, posA, rotA, planeWorld(shapeB, posB, rotB), speculativeMargin);
+    }
+    if (shapeA.kind === 'plane' && shapeB.kind === 'convexHull') {
+      const r = hullPlane(shapeB, posB, rotB, planeWorld(shapeA, posA, rotA), speculativeMargin);
+      return r ? flip(r) : null;
+    }
+    if (shapeA.kind !== 'plane' && shapeB.kind !== 'plane') {
+      const res = collideConvex(
+        { shape: shapeA, position: posA, rotation: rotA },
+        { shape: shapeB, position: posB, rotation: rotB },
+      );
+      if (!res) return null;
+      return { normal: res.normal, points: [makePoint(res.point, -res.depth, 1)] };
+    }
+    return null;
+  }
   if (shapeA.kind === 'sphere' && shapeB.kind === 'sphere') {
     return sphereSphere(posA, shapeA.radius, posB, shapeB.radius);
   }

@@ -155,4 +155,9 @@ editor -> data / core
 - P4 冲量收尾：`CombatSim` 普通命中/格挡/破防的 `push` 改为 `attackWeightFactor × pushback × 450 / defenderEffectiveMass` 的水平滑动速度，`slideVelocities` 每 tick 按 0.82 衰减并经 `moveWithObstacles` 移动（可被道具阻挡）；新增轻重甲击退差异测试，共 130 项测试通过，smoke 通过。
 - P7 性能初版：新增 `scripts/bench-physics.mjs` 与 `npm run bench:physics`；`PhysicsWorld` 复用状态哈希数组、tick 起始位置数组、位移对象与候选对 Set/key 数组，`refreshBroadphase` 不再每体分配位移对象；12 活跃体 3000 tick 实测 p95≈0.3ms；完整零分配仍需把窄相接触对象与求解临时向量池化。
 - P7 求解标量化：新增 `src/sim/physics3d/solverScalar.ts`（`prepareManifold` 每 tick 预计算接触有效质量/soft bias，`applyWarmStart/solveManifold` 纯标量无临时向量），`world.ts` 接入；12 活跃体基准 mean≈0.13ms、p95≈0.24ms；130 项测试与 smoke 通过；窄相接触池尚未完成。
+- P7 接触池：新增 `src/sim/physics3d/pool.ts` 池化 `ContactPoint`，`collectManifolds` 复用流形数组并直接复用窄相接触数组，`CapsuleController` 每轮扫描重置；消除每 tick 接触对象复制；130 项测试与 smoke 通过，窄相小数组/结果对象与闭包仍待池化。
+- P8 查询补齐：`queries.ts` 新增解析 `capsule raycast`（无限圆柱 + 上下球帽，命中返回法线与 t），新增 1 项测试，共 131 项测试通过；`docs/physics/08-ccd-queries.md` 记录当前查询与未实现 CCD/shape cast 范围。
+- P8 收尾：`PhysicsWorld.shapeCastCapsule`（16 步扫掠 + 8 次二分细化，静态/运动学体与平面）与 `src/sim/physics3d/xpbd.ts`（XPBD 距离约束柔度/迭代稳定性实验）落地；新增 shape cast、XPBD 与接触池大小稳定测试，共 134 项测试通过。
+- P8 查询与流形池：新增 `shapeCastSphere/shapeCastBox/overlapShape` 与 `PhysicsWorld.manifoldPool` 对象池；接触池测试同时断言 `manifoldPoolSize()` 稳定；共 134 项测试通过。
+- P8 GJK/EPA：新增 `src/sim/physics3d/gjk.ts`（支撑映射、GJK 单纯形最近点、EPA 多面体扩展、单点接触输出）与 `convexHull` 形状 AABB/质量近似；`narrowphase` 对含 `convexHull` 的非平面组合走 GJK/EPA、凸包-平面走顶点解析接触；新增 3 项对照测试，共 137 项测试通过。
 - 当前仍未完成的主要债务：`worldMode.ts` 到 960 行架构预算上限；`worldEncounter.ts` 高于 400 行目标；`scenes.ts`、`knight.ts`、`server.ts`、`combatSim.ts` 仍在遗产清单内。新增功能应优先投向 `sim/` 或独立模块，不得继续膨胀这些文件。

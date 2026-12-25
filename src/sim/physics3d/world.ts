@@ -16,6 +16,7 @@ import { computeMassProperties, computeShapeAabb } from './shape.ts';
 import { applyImpulseAt, relativeVelocity } from './solver.ts';
 import { applyWarmStart, prepareManifold, solveManifold } from './solverScalar.ts';
 import { rayCastBodies } from './queries.ts';
+import { beginContactPoolTick } from './pool.ts';
 import {
   DEFAULT_PHYSICS_CONFIG,
   type BodyDesc,
@@ -27,6 +28,7 @@ import {
   type PhysicsWorldConfig,
   type RayHit,
   type RigidBodyState,
+  type ShapeDesc,
 } from './types.ts';
 
 interface ContactCache {
@@ -61,6 +63,8 @@ export class PhysicsWorld {
   private readonly tickDisp: Array<{ x: number; y: number; z: number }> = [];
   private readonly pairKeys: number[] = [];
   private readonly pairSeen = new Set<number>();
+  private readonly manifoldPool: ContactManifold[] = [];
+  private manifoldUsed = 0;
 
   constructor(config: Partial<PhysicsWorldConfig> = {}) {
     this.config = {
@@ -271,6 +275,142 @@ export class PhysicsWorld {
     return out.sort((a, b) => a - b);
   }
 
+  manifoldPoolSize(): number {
+    return this.manifoldPool.length;
+  }
+
+  shapeCastCapsule(
+    start: Vec3,
+    end: Vec3,
+    radius: number,
+    halfHeight: number,
+    filter?: (body: RigidBodyState) => boolean,
+  ): RayHit | null {
+    return this.shapeCastShape({ kind: 'capsule', radius, halfHeight }, start, end, filter);
+  }
+
+  shapeCastSphere(
+    start: Vec3,
+    end: Vec3,
+    radius: number,
+    filter?: (body: RigidBodyState) => boolean,
+  ): RayHit | null {
+    return this.shapeCastShape({ kind: 'sphere', radius }, start, end, filter);
+  }
+
+  shapeCastBox(
+    halfExtents: Vec3,
+    start: Vec3,
+    end: Vec3,
+    filter?: (body: RigidBodyState) => boolean,
+  ): RayHit | null {
+    return this.shapeCastShape({ kind: 'box', halfExtents }, start, end, filter);
+  }
+
+  overlapShape(
+    shape: ShapeDesc,
+    position: Vec3,
+    rotation = quatIdentity(),
+    filter?: (body: RigidBodyState) => boolean,
+  ): number[] {
+    const aabb = computeShapeAabb(shape, position, rotation);
+    const candidateSet = new Set<number>();
+    if (aabb) this.broadphase.query(aabb, (id) => candidateSet.add(id));
+    for (const id of this.planeIds) candidateSet.add(id);
+    const out: number[] = [];
+    beginContactPoolTick();
+    for (const id of [...candidateSet].sort((a, b) => a - b)) {
+      const body = this.getBody(id);
+      if (!body || (filter && !filter(body))) continue;
+      const result = collideShapes(shape, position, rotation, body.shape, body.position, body.rotation, 0);
+      if (result?.points.some((p) => p.separation <= 0)) out.push(id);
+    }
+    return out;
+  }
+
+  private shapeCastShape(
+    shape: ShapeDesc,
+    start: Vec3,
+    end: Vec3,
+    filter?: (body: RigidBodyState) => boolean,
+  ): RayHit | null {
+    const a0 = computeShapeAabb(shape, start, quatIdentity())!;
+    const a1 = computeShapeAabb(shape, end, quatIdentity())!;
+    const sweep: Aabb = {
+      min: { x: Math.min(a0.min.x, a1.min.x), y: Math.min(a0.min.y, a1.min.y), z: Math.min(a0.min.z, a1.min.z) },
+      max: { x: Math.max(a0.max.x, a1.max.x), y: Math.max(a0.max.y, a1.max.y), z: Math.max(a0.max.z, a1.max.z) },
+    };
+    const candidateSet = new Set<number>();
+    this.broadphase.query(sweep, (id) => candidateSet.add(id));
+    for (const id of this.planeIds) candidateSet.add(id);
+    const candidates = [...candidateSet]
+      .map((id) => this.getBody(id))
+      .filter((b): b is RigidBodyState => !!b && b.type !== 'dynamic' && (!filter || filter(b)))
+      .sort((a, b) => a.id - b.id);
+    if (candidates.length === 0) return null;
+    const dx = end.x - start.x;
+    const dy = end.y - start.y;
+    const dz = end.z - start.z;
+    const probe = (t: number): { body: RigidBodyState; normal: Vec3; point: Vec3 } | null => {
+      const pos = { x: start.x + dx * t, y: start.y + dy * t, z: start.z + dz * t };
+      beginContactPoolTick();
+      for (const body of candidates) {
+        const result = collideShapes(shape, pos, quatIdentity(), body.shape, body.position, body.rotation, 0);
+        if (!result || result.points.length === 0) continue;
+        let minSep = Infinity;
+        let point = result.points[0]!.position;
+        for (const p of result.points) {
+          if (p.separation < minSep) {
+            minSep = p.separation;
+            point = p.position;
+          }
+        }
+        if (minSep <= 0) {
+          return {
+            body,
+            normal: { x: -result.normal.x, y: -result.normal.y, z: -result.normal.z },
+            point: { x: point.x, y: point.y, z: point.z },
+          };
+        }
+      }
+      return null;
+    };
+    let hitT = -1;
+    let hit: { body: RigidBodyState; normal: Vec3; point: Vec3 } | null = null;
+    const steps = 16;
+    let prevT = 0;
+    for (let i = 1; i <= steps; i++) {
+      const t = i / steps;
+      const h = probe(t);
+      if (h) {
+        hitT = t;
+        hit = h;
+        break;
+      }
+      prevT = t;
+    }
+    if (hitT < 0 || !hit) return null;
+    let lo = prevT;
+    let hi = hitT;
+    for (let i = 0; i < 8; i++) {
+      const mid = (lo + hi) * 0.5;
+      const h = probe(mid);
+      if (h) {
+        hi = mid;
+        hit = h;
+      } else {
+        lo = mid;
+      }
+    }
+    return {
+      bodyId: hit.body.id,
+      t: hi,
+      point: hit.point,
+      normal: hit.normal,
+      userData: hit.body.userData,
+    };
+  }
+
   stateHash(): number {
     const values = this.hashScratch;
     values.length = 0;
@@ -329,6 +469,7 @@ export class PhysicsWorld {
   }
 
   private collectManifolds(dt: number): ContactManifold[] {
+    beginContactPoolTick();
     this.pairSeen.clear();
     this.pairKeys.length = 0;
     const addPair = (a0: number, b0: number): void => {
@@ -360,7 +501,9 @@ export class PhysicsWorld {
       }
     }
     this.pairKeys.sort((x, y) => x - y);
-    const out: ContactManifold[] = [];
+    const out = this.manifolds;
+    out.length = 0;
+    this.manifoldUsed = 0;
     for (const key of this.pairKeys) {
       const aId = Math.floor(key / 0x100000);
       const bId = key % 0x100000;
@@ -388,9 +531,8 @@ export class PhysicsWorld {
       if (!result || result.points.length === 0) continue;
       const cached = this.config.warmStarting ? this.previousContacts.get(key) : undefined;
       const rest = Math.max(bodyA.restitution, bodyB.restitution);
-      const points: ContactPoint[] = [];
-      for (const point of result.points) {
-        const cp: ContactPoint = { ...point, restitutionBias: 0 };
+      const points: ContactPoint[] = result.points;
+      for (const cp of points) {
         const old = cached?.get(cp.featureId);
         if (old) {
           cp.normalImpulse = old.normal;
@@ -405,14 +547,17 @@ export class PhysicsWorld {
         } else if (vn < -this.config.restitutionThreshold && rest > 0) {
           cp.restitutionBias = -rest * vn;
         }
-        points.push(cp);
       }
-      const manifold: ContactManifold = {
-        bodyA: aId,
-        bodyB: bId,
-        normal: result.normal,
-        points,
-      };
+      let manifold = this.manifoldPool[this.manifoldUsed];
+      if (!manifold) {
+        manifold = { bodyA: aId, bodyB: bId, normal: result.normal, points };
+        this.manifoldPool.push(manifold);
+      }
+      this.manifoldUsed += 1;
+      manifold.bodyA = aId;
+      manifold.bodyB = bId;
+      manifold.normal = result.normal;
+      manifold.points = points;
       out.push(manifold);
     }
     return out;
