@@ -23,6 +23,8 @@ export interface VictoryRewardView {
   bandages: number;
   trialsWon: number;
   power: number;
+  eliteGold?: number;
+  eliteAffixes?: number;
   masteryLine: string;
   durLine: string;
 }
@@ -143,6 +145,10 @@ export function openVictoryRewardModal(
   view: VictoryRewardView,
   actions: { onClose: () => void },
 ): void {
+  const eliteNotice =
+    view.eliteGold && view.eliteGold > 0
+      ? `<div class="notice-item done"><b>精英战利品：+${view.eliteGold} 金币</b><span>击败 ${view.eliteAffixes ?? 0} 个带词缀的精英敌人，额外金币已计入。</span></div>`
+      : '';
   const html =
     view.kind === 'trial'
       ? `
@@ -152,6 +158,7 @@ export function openVictoryRewardModal(
     <div class="notice-grid">
       <div class="notice-item done"><b>试炼奖励：60 金币 + 2 绷带</b><span>当前金币：${view.gold} · 绷带：${view.bandages} · 已通过试炼 ${view.trialsWon} 次</span></div>
       <div class="notice-item"><b>动态强度：装备平均 T${view.power.toFixed(1)}</b><span>敌人生命/体力/伤害随装备提高，所有出招前摇与读招窗口保持不变。</span></div>
+      ${eliteNotice}
       <div class="notice-item"><b>${view.masteryLine}</b><span>${view.durLine || '当前护甲无耐久损耗'}</span></div>
     </div>
     <p class="muted">可以继续更换武器/护甲后再挑战；T4 七印装备需要先进入旧竞技场（鉴律场）解锁。</p>
@@ -164,6 +171,7 @@ export function openVictoryRewardModal(
     <p>林道重新安静下来。巡逻队的弩手与盾卫倒下，你从他们身上搜出补给。</p>
     <div class="notice-grid">
       <div class="notice-item done"><b>战利品：25 金币 + 1 绷带</b><span>当前金币：${view.gold} · 绷带：${view.bandages}</span></div>
+      ${eliteNotice}
       <div class="notice-item"><b>${view.masteryLine}</b><span>${view.durLine || '当前护甲无耐久损耗'}</span></div>
     </div>
     <p class="muted">林道巡逻队过一段时间会重新出现，可反复获取金币、绷带与熟练度。</p>
@@ -176,6 +184,7 @@ export function openVictoryRewardModal(
     <div class="notice-grid">
       <div class="notice-item done"><b>获得：鉴律令</b><span>司钟卫承认的比武凭证。与修会盖印一起，可开启旧竞技场（鉴律场）。</span></div>
       <div class="notice-item"><b>战利品：45 金币 + 2 绷带</b><span>当前金币：${view.gold} · 绷带：${view.bandages}</span></div>
+      ${eliteNotice}
       <div class="notice-item done"><b>新装备解锁（T2 精良）</b><span>决斗刺剑 · 壁垒锤盾 · 裂甲战斧 · 锁甲 · 迅影轻装。返回灰栎村军械架即可查看并装备。</span></div>
       <div class="notice-item"><b>${view.masteryLine}</b><span>${view.durLine || '当前护甲无耐久损耗'}</span></div>
     </div>

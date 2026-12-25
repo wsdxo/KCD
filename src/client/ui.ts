@@ -132,6 +132,7 @@ export class UI {
   readonly arenaCreateRoom = el<HTMLButtonElement>('arena-create-room');
   readonly arenaJoinRoom = el<HTMLButtonElement>('arena-join-room');
   readonly arenaRoomCode = el<HTMLInputElement>('room-code');
+  readonly arenaKitSelect = el<HTMLSelectElement>('arena-kit-select');
   readonly arenaLeave = el<HTMLButtonElement>('arena-leave');
   readonly arenaTrainDummy = el<HTMLButtonElement>('arena-train-dummy');
   readonly arenaTrainAi = el<HTMLButtonElement>('arena-train-ai');
@@ -516,8 +517,8 @@ export class UI {
       <p><b>看屏幕下方的大箭头与倒计时条</b>：<span class="tag">◀ 左</span>按 1、<span class="tag">▲ 上</span>按 2、<span class="tag">▶ 右</span>按 3；敌人头顶也会显示对应方向标记，对应架势键会闪烁。只要切到同方向并在站立状态，就会自动格挡。倒计时进入当前武器的弹反窗口时按右键或 K 可<b>弹反</b>（基础 ≤8 tick，刺剑更宽、巨剑 ≤6 tick，提示会显示实际窗口）；金色「⚠ 破防来袭」需按空格闪避或抢先攻击。营地敌人使用快慢刀：快刀约 0.55–0.60 秒、慢刀约 0.77–0.87 秒。在线与大师陪练保持标准速度。</p>
       <p><span class="tag">鼠标左键 / J</span> 轻击　<span class="tag">鼠标右键 / K</span> 重击；若敌方攻击在弹反窗口内命中且架势匹配，按下右键或 K 会转为<b>弹反</b>（时机准确才生效，空挥会硬直并扣体力）。</p>
       <p><b>推荐键盘战斗</b>：<span class="tag">1 / 2 / 3</span> 切架势、<span class="tag">J</span> 轻击、<span class="tag">K</span> 重击/弹反、<span class="tag">F</span> 破防、<span class="tag">Q</span> 佯攻、<span class="tag">空格</span> 闪避。若浏览器或扩展启用了“按住右键拖动”的鼠标手势（后退/关闭/刷新），全程用键盘即可完全避开；游戏已屏蔽右键菜单、在战斗中自动锁定鼠标并拦截误触发的后退。</p>
-      <p class="muted">营地采用固定单档难度（没有难度选择）：你 160 HP / 140 体力，敌人 70 / 80 HP；需要自己按 1 / 2 / 3 切架势。清剿营地后开放<b>两波营地试炼</b>（第二波为弩手 + 半血进入二阶段的流亡队长），数值按当前装备平均档位提高但不压缩读招时间。林道还有一支<b>巡逻队</b>：靠近会先警戒再追击，拉远会脱战回巢；击败后可反复获得金币、绷带与熟练度。战斗中按 <span class="tag">H</span> 使用绷带（恢复 35% 最大生命并止血）；按 Esc（若鼠标锁定则先释放，再按一次）可暂停、撤退或保存并退出。</p>
-      <p class="muted"><b>装备与流派</b>：灰栎村军械架随主线解锁装备（T1 初装 → 清剿营地 T2 → 修会盖印 T3 → 进入鉴律场 T4 七印毕业）。锤盾 / 壁垒 / 不动壁垒 + 板甲是简单稳健的「轮椅流」：壁垒系命中吸血（12% / 25%），板甲系持续回血（锁甲 0.5、板甲 1.5、不动板甲 4.0 生命/秒），毕业组合可以硬吃招式站撸。刺剑系 + 迅影轻装吃弹反与闪避；长枪系控距穿刺；战斧系慢重斩与破防；断律巨剑系是高风险高收益；誓约长剑是通用均衡毕业装。军械架还会显示武器熟练度（Lv2 起每级该系伤害 +2.5%，Lv5 共 +10%）、可装备最多 2 个 Perk、显示并修理护甲耐久。</p>
+      <p class="muted">营地采用固定单档难度（没有难度选择）：你 160 HP / 140 体力，敌人 70 / 80 HP；需要自己按 1 / 2 / 3 切架势。清剿营地后开放<b>两波营地试炼</b>（第二波为弩手 + 半血进入二阶段的流亡队长），数值按当前装备平均档位提高但不压缩读招时间；试炼与巡逻敌人带有铁壁/嗜血/迅捷精英词缀，击败后额外获得金币。林道还有一支<b>巡逻队</b>：靠近会先警戒再追击，拉远会脱战回巢；击败后可反复获得金币、绷带与熟练度。战斗中按 <span class="tag">H</span> 使用绷带（恢复 35% 最大生命并止血）；按 Esc（若鼠标锁定则先释放，再按一次）可暂停、撤退或保存并退出。</p>
+      <p class="muted"><b>装备与流派</b>：灰栎村军械架随主线解锁装备（T1 初装 → 清剿营地 T2 → 修会盖印 T3 → 进入鉴律场 T4 七印毕业）。锤盾 / 壁垒 / 不动壁垒 + 板甲是简单稳健的「轮椅流」：壁垒系命中吸血（12% / 25%），板甲系持续回血（锁甲 0.5、板甲 1.5、不动板甲 4.0 生命/秒），毕业组合可以硬吃招式站撸。刺剑系 + 迅影轻装吃弹反与闪避；长枪系控距穿刺；战斧系慢重斩与破防；断律巨剑系是高风险高收益；誓约长剑是通用均衡毕业装。军械架还会显示武器熟练度（Lv2 起每级该系伤害 +2.5%，Lv5 共 +10%）、可装备最多 2 个 Perk、显示并修理护甲耐久，并出售绷带（12 金币 / 条，上限 9 条）。鉴律场在线决斗可选长剑 / 锤盾 / 长枪 / 战斧 4 套标准化 T1 流派与统一棉甲。</p>
       <p><span class="tag">F</span> 破防（不可格挡/弹反，削减体力并使防御者失衡）　<span class="tag">Q</span> 佯攻（重击前摇中取消）　<span class="tag">空格</span> 闪避（仅可在站立或攻击恢复段使用，带无敌帧）</p>
       <p><span class="tag">W A S D</span> 相对目标移动　<span class="tag">Tab</span> 切换 PVE 目标。攻击命中前会进行短距离冲刺与朝向修正。</p>
       <p class="muted">连招：轻击后接轻击 / 重击可触发连段（视武器而定）；重击消耗大量体力；体力耗尽时移动变慢且无法出招或防御。流血：斩击命中轻甲会叠加流血层数，周期造成伤害。</p>

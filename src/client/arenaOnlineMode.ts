@@ -1,26 +1,13 @@
 import * as THREE from 'three';
-import type {
-  CombatantState,
-  CombatSnapshot,
-  Lane,
-  PressKind,
-  SimEvent,
-} from '../data/combatTypes.ts';
+import type { Lane, PressKind, SimEvent } from '../data/combatTypes.ts';
 import { RULESETS } from '../data/index.ts';
 import { CombatSim } from '../sim/combatSim.ts';
+import type { MatchedMessage, RematchStartMessage, Side, SnapshotMessage } from '../online/protocol.ts';
 import type { Sfx } from './audio.ts';
 import type { CombatInput } from './controls.ts';
 import type { CombatFX } from './effects.ts';
 import type { RawInput } from './input.ts';
 import type { KnightModel } from './knight.ts';
-import { OnlineClient, type OnlineCloseInfo } from './online.ts';
-import type {
-  MatchedMessage,
-  RematchStartMessage,
-  ServerMessage,
-  Side,
-  SnapshotMessage,
-} from '../online/protocol.ts';
 import type { PostFX } from './postfx.ts';
 import type { RuntimeContent } from './runtime.ts';
 import type { GameProgress } from './save.ts';
@@ -29,6 +16,7 @@ import type { UI } from './ui.ts';
 import { kitName } from './arenaContent.ts';
 import type { ArenaModeKind } from './arenaTypes.ts';
 import type { ArenaStage } from './arenaStage.ts';
+import { OnlineSnapshotBuffer, OnlineTransport, type NetAction } from './arenaOnlineTransport.ts';
 import {
   onlineIntroBanner,
   onlineRoundHud,
@@ -41,20 +29,6 @@ import { handleCombatEvent, pickIncomingThreat, type FeedbackCtx } from './comba
 import { toThreatInfo } from './combatSession.ts';
 
 const PRESS_KEYS: readonly PressKind[] = ['light', 'heavy', 'guardBreak', 'feint', 'dodge'];
-
-export type NetAction =
-  | { type: 'quick' }
-  | { type: 'create' }
-  | { type: 'join'; code: string };
-
-type OnlineStatus =
-  | 'idle'
-  | 'connecting'
-  | 'queued'
-  | 'waiting'
-  | 'playing'
-  | 'rematch'
-  | 'ended';
 
 export interface ArenaOnlineDeps {
   ui: UI;
@@ -74,32 +48,15 @@ export interface ArenaOnlineDeps {
   onReturnToHub: (status: string) => void;
 }
 
-function clamp(v: number, lo: number, hi: number): number {
-  return Math.max(lo, Math.min(hi, v));
-}
-
-function angleDelta(a: number, b: number): number {
-  let d = b - a;
-  while (d > Math.PI) d -= Math.PI * 2;
-  while (d < -Math.PI) d += Math.PI * 2;
-  return d;
-}
-
 export class ArenaOnlineMode {
-  private readonly client = new OnlineClient();
-  private readonly myAlias = `归序者·${Math.floor(10 + Math.random() * 90)}`;
-  private pendingAction: NetAction | null = null;
-  private status: OnlineStatus = 'idle';
+  private readonly transport: OnlineTransport;
+  private readonly snapshots = new OnlineSnapshotBuffer();
   private roomCode = '';
   private you: Side = 'p1';
   private opponentName = '另一位归序者';
   private yourKit = 'longsword';
   private opponentKit = 'longsword';
   private sim: CombatSim | null = null;
-  private snap: CombatSnapshot | null = null;
-  private prevSnap: CombatSnapshot | null = null;
-  private snapAt = 0;
-  private readonly snapInterval = 33;
   private score: [number, number] = [0, 0];
   private round = 1;
   private bestOf = 5;
@@ -107,27 +64,67 @@ export class ArenaOnlineMode {
   private winnerId: string | null = null;
   private resultShown = false;
   private opponentLeft = false;
-  private seq = 0;
-  private lastInputAt = 0;
   private pendingPress: Partial<Record<PressKind, boolean>> = {};
   private pendingMove = { x: 0, z: 0 };
   private pendingStance: Lane = 'top';
-  private ping = 0;
-  private lastPingAt = 0;
   private lastBannerAt = 0;
   private readonly models = new Map<string, KnightModel>();
 
   constructor(private readonly deps: ArenaOnlineDeps) {
-    this.client.onOpen = () => {
-      this.client.send({ t: 'hello', name: this.myAlias });
-      this.flushNetIntent();
-    };
-    this.client.onMessage = (msg) => this.onMessage(msg);
-    this.client.onClose = (info) => this.onClose(info);
+    const { ui, audio } = deps;
+    this.transport = new OnlineTransport({
+      getMode: deps.getMode,
+      setHubStatus: (text) => ui.setHubStatus(text),
+      onRoom: (code) => {
+        this.roomCode = code;
+      },
+      onMatched: (msg, isRematch) => this.startMatch(msg, isRematch),
+      onRoundStart: (round, score) => {
+        this.round = round || this.round + 1;
+        this.score = [score[0], score[1]];
+        this.snapshots.reset();
+        this.pendingPress = {};
+        this.pendingMove = { x: 0, z: 0 };
+        this.pendingStance = 'top';
+        this.deps.combatInput.stance = 'top';
+        ui.setStance('top');
+        ui.toast(`第 ${this.round} 回合`);
+        audio.play('ui');
+      },
+      onEvents: (events) => this.handleEvents(events),
+      onSnapshot: (msg) => this.applySnapshot(msg),
+      onMatchOver: (winnerId, score, reason) => {
+        this.score = [score[0], score[1]];
+        this.matchOver = true;
+        this.winnerId = winnerId;
+        if (reason === 'forfeit') this.opponentLeft = true;
+        this.showResult(reason);
+      },
+      onOpponentLeft: () => {
+        this.opponentLeft = true;
+        ui.toast('对手已离开房间');
+        updateOnlineRematchButton(true, '对手已离开');
+      },
+      onError: (message, status) => {
+        ui.toast(`服务器：${message}`);
+        if (status === 'rematch') {
+          this.transport.status = 'ended';
+          updateOnlineRematchButton(false, '再来一局');
+        }
+      },
+      onOnlineClose: () => this.onOnlineClose(),
+      unlockAudio: () => audio.unlock(),
+      playUi: () => audio.play('ui'),
+      playFail: () => audio.play('fail', 0.7),
+    });
+  }
+
+  setKit(kit: Parameters<OnlineTransport['setKit']>[0]): void {
+    this.transport.setKit(kit);
   }
 
   isPlaying(): boolean {
-    return this.status === 'playing' && !this.resultShown && !this.matchOver;
+    return this.transport.status === 'playing' && !this.resultShown && !this.matchOver;
   }
 
   isResultShown(): boolean {
@@ -135,35 +132,16 @@ export class ArenaOnlineMode {
   }
 
   begin(action: NetAction): void {
-    const { audio } = this.deps;
-    if (this.deps.getMode() !== 'hub') return;
-    if (this.status === 'queued' || this.status === 'waiting') {
-      this.setHubStatus('已在队列或房间中。请等待对手，或点击「离开鉴律场」取消。');
-      return;
-    }
-    if (this.status === 'playing') return;
-    audio.unlock();
-    audio.play('ui');
-    this.pendingAction = action;
-    this.status = 'connecting';
-    if (action.type === 'join') this.setHubStatus(`正在连接并加入房间 ${action.code}…`);
-    else if (action.type === 'create') this.setHubStatus('正在连接并创建房间…');
-    else this.setHubStatus('正在连接匹配服务器…');
-    if (this.client.isOpen()) this.flushNetIntent();
-    else this.client.connect();
+    this.transport.begin(action);
   }
 
   stop(sendLeave = true): void {
-    if (sendLeave && this.client.isOpen()) this.client.send({ t: 'leave' });
-    this.client.close();
-    this.pendingAction = null;
-    this.status = 'idle';
+    this.transport.stop(sendLeave);
     this.matchOver = false;
     this.resultShown = false;
     this.opponentLeft = false;
     this.sim = null;
-    this.snap = null;
-    this.prevSnap = null;
+    this.snapshots.reset();
     this.models.clear();
   }
 
@@ -178,7 +156,7 @@ export class ArenaOnlineMode {
     const opp = sim.getCombatant(otherId);
     if (!local || !opp) return;
     if (raw.pressed.has('Escape') && raw.pointerLocked) raw.exitLock();
-    const active = this.status === 'playing' && !this.matchOver && !this.resultShown;
+    const active = this.transport.status === 'playing' && !this.matchOver && !this.resultShown;
     if (active) {
       if (!raw.pointerLocked) raw.consumeMouseDelta();
       const fi = combatInput.sample(raw, local.pos, opp.pos, true);
@@ -187,28 +165,16 @@ export class ArenaOnlineMode {
       for (const k of PRESS_KEYS) {
         if (fi.press[k]) this.pendingPress[k] = true;
       }
-      if (now - this.lastInputAt >= 33) {
-        this.lastInputAt = now;
-        const press = this.pendingPress;
+      const press = this.pendingPress;
+      if (this.transport.sendInput(this.pendingMove, this.pendingStance, press)) {
         this.pendingPress = {};
-        this.client.send({
-          t: 'input',
-          seq: ++this.seq,
-          input: { move: this.pendingMove, stance: this.pendingStance, press },
-        });
       }
-      if (now - this.lastPingAt > 1500) {
-        this.lastPingAt = now;
-        this.client.send({ t: 'ping', ts: Date.now() });
-      }
+      this.transport.maybePing(now);
     } else {
       raw.consumeMouseDelta();
     }
-    const alpha = this.snap
-      ? clamp((now - this.snapAt) / Math.max(16, this.snapInterval), 0, 1)
-      : 1;
-    const disp1 = this.interpCombatant(sim.state, 'p1', alpha);
-    const disp2 = this.interpCombatant(sim.state, 'p2', alpha);
+    const disp1 = this.snapshots.interpolate(sim.state, 'p1');
+    const disp2 = this.snapshots.interpolate(sim.state, 'p2');
     const fallback = stage.getModels();
     const m1 = this.models.get('p1') ?? fallback.p1;
     const m2 = this.models.get('p2') ?? fallback.p2;
@@ -255,158 +221,31 @@ export class ArenaOnlineMode {
       round: this.round,
       score: this.score,
       bestOf: this.bestOf,
-      ping: this.ping,
-      playing: this.status === 'playing',
+      ping: this.transport.ping,
+      playing: this.transport.status === 'playing',
       stance: combatInput.stance,
       showBanner: refreshBanner,
     });
   }
 
-  private setHubStatus(text: string): void {
-    this.deps.ui.setHubStatus(text);
-  }
-
-  private flushNetIntent(): void {
-    const act = this.pendingAction;
-    if (!act) return;
-    this.pendingAction = null;
-    if (act.type === 'quick') {
-      this.status = 'queued';
-      this.setHubStatus('正在排队寻找对手…');
-      this.client.send({ t: 'quick' });
-    } else if (act.type === 'create') {
-      this.status = 'waiting';
-      this.setHubStatus('正在创建房间…');
-      this.client.send({ t: 'create' });
-    } else {
-      this.status = 'waiting';
-      this.setHubStatus(`正在加入房间 ${act.code}…`);
-      this.client.send({ t: 'join', code: act.code });
-    }
-  }
-
-  private onClose(_info: OnlineCloseInfo): void {
-    const { ui, raw, audio } = this.deps;
-    const mode = this.deps.getMode();
-    if (mode === 'online') {
-      if (this.resultShown) return;
-      this.status = 'idle';
-      raw.exitLock();
-      openOnlineConnectionLostModal(ui, {
-        onClose: () => {
-          if (this.deps.getMode() === 'online') {
-            this.deps.onReturnToHub('连接已断开，可重新匹配。');
-          }
-        },
-        onReturn: () => this.deps.onReturnToHub('连接已断开，可重新匹配。'),
-      });
-      return;
-    }
-    if (mode === 'hub') {
-      const hadIntent =
-        this.status === 'connecting' || this.status === 'queued' || this.status === 'waiting';
-      this.status = 'idle';
-      this.pendingAction = null;
-      this.setHubStatus(
-        hadIntent
-          ? `无法连接匹配服务器（${this.client.url()}）。请确认已运行 npm start，或先使用训练场离线练习。`
-          : '连接已断开。',
-      );
-      audio.play('fail', 0.7);
-    }
-  }
-
-  private onMessage(msg: ServerMessage): void {
-    const { ui, audio } = this.deps;
-    const mode = this.deps.getMode();
-    switch (msg.t) {
-      case 'queued':
-        if (mode === 'hub') {
-          this.status = 'queued';
-          this.setHubStatus('正在排队寻找对手…');
+  private onOnlineClose(): void {
+    const { ui, raw } = this.deps;
+    if (this.resultShown) return;
+    this.transport.status = 'idle';
+    raw.exitLock();
+    openOnlineConnectionLostModal(ui, {
+      onClose: () => {
+        if (this.deps.getMode() === 'online') {
+          this.deps.onReturnToHub('连接已断开，可重新匹配。');
         }
-        break;
-      case 'room':
-        if (mode === 'hub') {
-          this.status = 'waiting';
-          this.roomCode = msg.code;
-          this.setHubStatus(`房间已创建：${this.roomCode} · 等待对手输入房间码加入…`);
-          audio.play('ui');
-        }
-        break;
-      case 'matched':
-        this.startMatch(msg, false);
-        break;
-      case 'rematchStart':
-        this.startMatch(msg, true);
-        break;
-      case 'roundStart':
-        if (mode !== 'online') break;
-        this.round = msg.round || this.round + 1;
-        this.score = [msg.score[0], msg.score[1]];
-        this.snap = null;
-        this.prevSnap = null;
-        this.pendingPress = {};
-        this.pendingMove = { x: 0, z: 0 };
-        this.pendingStance = 'top';
-        this.deps.combatInput.stance = 'top';
-        ui.setStance('top');
-        ui.toast(`第 ${this.round} 回合`);
-        audio.play('ui');
-        break;
-      case 'events':
-        if (mode !== 'online') break;
-        this.handleEvents(msg.events);
-        break;
-      case 'snapshot':
-        if (mode !== 'online') break;
-        this.applySnapshot(msg);
-        break;
-      case 'matchOver':
-        if (mode !== 'online') break;
-        this.score = [msg.score[0], msg.score[1]];
-        {
-          const reason = msg.reason || 'ko';
-          this.matchOver = true;
-          this.winnerId = msg.winnerId;
-          if (reason === 'forfeit') this.opponentLeft = true;
-          this.showResult(reason);
-        }
-        break;
-      case 'opponentLeft':
-        if (mode !== 'online') break;
-        this.opponentLeft = true;
-        ui.toast('对手已离开房间');
-        updateOnlineRematchButton(true, '对手已离开');
-        break;
-      case 'error': {
-        const message = msg.message || '未知错误';
-        if (mode === 'hub') {
-          this.status = 'idle';
-          this.pendingAction = null;
-          this.setHubStatus(`匹配失败：${message}`);
-          audio.play('fail', 0.7);
-        } else {
-          ui.toast(`服务器：${message}`);
-          if (this.status === 'rematch') {
-            this.status = 'ended';
-            updateOnlineRematchButton(false, '再来一局');
-          }
-        }
-        break;
-      }
-      case 'pong':
-        this.ping = Math.max(0, Date.now() - msg.ts);
-        break;
-      default:
-        break;
-    }
+      },
+      onReturn: () => this.deps.onReturnToHub('连接已断开，可重新匹配。'),
+    });
   }
 
   private startMatch(msg: MatchedMessage | RematchStartMessage, isRematch: boolean): void {
     const { ui, audio, onlineContent, stage } = this.deps;
-    this.status = 'playing';
-    this.pendingAction = null;
+    this.transport.markPlaying();
     this.deps.onEnterOnlineMode();
     stage.resetTrauma();
     this.resultShown = false;
@@ -428,19 +267,13 @@ export class ArenaOnlineMode {
         { id: 'p2', team: 1, kitId: kitP2, armorId: 'gambeson', pos: { x: 1.4, z: -0.12 }, facing: -Math.PI / 2 },
       ],
     });
-    this.snap = null;
-    this.prevSnap = null;
-    this.snapAt = 0;
+    this.snapshots.reset();
     this.score = [0, 0];
     this.round = 1;
     this.bestOf = 5;
-    this.seq = 0;
-    this.lastInputAt = 0;
     this.pendingPress = {};
     this.pendingMove = { x: 0, z: 0 };
     this.pendingStance = 'top';
-    this.ping = 0;
-    this.lastPingAt = 0;
     this.lastBannerAt = 0;
     this.deps.combatInput.stance = 'top';
     const p1Pal = this.you === 'p1' ? 'player' : 'opponent';
@@ -472,11 +305,7 @@ export class ArenaOnlineMode {
     this.score = [msg.score[0], msg.score[1]];
     this.round = msg.round;
     this.bestOf = msg.bestOf;
-    const prev = sim.state;
-    sim.state = msg.snap;
-    this.prevSnap = prev;
-    this.snap = sim.state;
-    this.snapAt = performance.now();
+    this.snapshots.apply(sim, msg);
     if (msg.matchOver && !this.resultShown) {
       this.matchOver = true;
       this.winnerId = msg.winnerId;
@@ -503,27 +332,11 @@ export class ArenaOnlineMode {
     for (const ev of events) handleCombatEvent(ev, ctx);
   }
 
-  private interpCombatant(state: CombatSnapshot, id: string, alpha: number): CombatantState | null {
-    const curr = state.combatants.find((c) => c.id === id);
-    if (!curr) return null;
-    const prev = this.prevSnap?.combatants.find((c) => c.id === id);
-    if (!prev || alpha >= 0.999) return curr;
-    const a = clamp(alpha, 0, 1);
-    return {
-      ...curr,
-      pos: {
-        x: prev.pos.x + (curr.pos.x - prev.pos.x) * a,
-        z: prev.pos.z + (curr.pos.z - prev.pos.z) * a,
-      },
-      facing: prev.facing + angleDelta(prev.facing, curr.facing) * a,
-    };
-  }
-
   private showResult(reason: string): void {
     const { ui, raw, audio, postfx, progress, save } = this.deps;
     if (this.deps.getMode() !== 'online' || this.resultShown) return;
     this.resultShown = true;
-    this.status = 'ended';
+    this.transport.status = 'ended';
     this.matchOver = true;
     ui.setThreatWarning(null);
     const win = this.winnerId === this.you;
@@ -556,13 +369,11 @@ export class ArenaOnlineMode {
         },
         onReturn: () => this.deps.onReturnToHub('决斗结束 · 可再次匹配或训练。'),
         onRematch: () => {
-          if (!this.client.isOpen()) {
+          if (!this.transport.requestRematch()) {
             ui.toast('与服务器的连接已断开');
             return false;
           }
-          this.status = 'rematch';
           this.pendingPress = {};
-          this.client.send({ t: 'rematch' });
           ui.toast('已请求再战，等待对手确认…');
           return true;
         },

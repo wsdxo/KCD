@@ -9,13 +9,20 @@ import type {
 
 export type Side = 'p1' | 'p2';
 
+export const ONLINE_KIT_IDS = ['longsword', 'maceshield', 'spear', 'axe'] as const;
+export type OnlineKitId = (typeof ONLINE_KIT_IDS)[number];
+
+export function isOnlineKitId(value: unknown): value is OnlineKitId {
+  return typeof value === 'string' && (ONLINE_KIT_IDS as readonly string[]).includes(value);
+}
+
 export interface ClientInput {
   move: { x: number; z: number };
   stance: Lane;
   press?: Partial<Record<PressKind, boolean>>;
 }
 
-export interface HelloMessage { t: 'hello'; name: string }
+export interface HelloMessage { t: 'hello'; name: string; kit?: OnlineKitId }
 export interface QuickMessage { t: 'quick' }
 export interface CreateMessage { t: 'create' }
 export interface JoinMessage { t: 'join'; code: string }
@@ -288,7 +295,9 @@ export function parseClientMessage(raw: string): ClientMessage | null {
   switch (value.t) {
     case 'hello': {
       const name = typeof value.name === 'string' ? value.name.trim().slice(0, 24) : '';
-      return { t: 'hello', name };
+      if (value.kit === undefined) return { t: 'hello', name };
+      if (!isOnlineKitId(value.kit)) return null;
+      return { t: 'hello', name, kit: value.kit };
     }
     case 'quick':
     case 'create':

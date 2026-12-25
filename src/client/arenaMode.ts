@@ -111,6 +111,7 @@ export class ArenaMode {
       onCreateRoom: () => this.online.begin({ type: 'create' }),
       onJoinRoom: (code) => this.online.begin({ type: 'join', code }),
       onLeave: () => this.leaveHub(),
+      onKitChange: (kit) => this.online.setKit(kit),
     });
     this.ensureHubModels();
     this.setHubModelsIdle();

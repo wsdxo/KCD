@@ -6,19 +6,27 @@ import { WebSocketServer, WebSocket } from 'ws';
 import { CombatSim } from '../src/sim/combatSim.ts';
 import { DUEL_RULESET } from '../src/data/rulesets.ts';
 import { ARMOR_PROFILES } from '../src/data/armor.ts';
-import { LONGSWORD_KIT } from '../src/data/weapons/longsword.ts';
-import type { InputCommand, Lane, PressKind, SimEvent } from '../src/data/combatTypes.ts';
+import { AXE_KIT, LONGSWORD_KIT, MACE_SHIELD_KIT, SPEAR_KIT } from '../src/data/index.ts';
+import type { InputCommand, Lane, PressKind, SimEvent, WeaponKitDef } from '../src/data/combatTypes.ts';
 import {
   parseClientMessage,
   type InputMessage,
   type MatchedMessage,
+  type OnlineKitId,
   type RematchStartMessage,
   type ServerMessage,
   type Side,
 } from '../src/online/protocol.ts';
 
+const ONLINE_KITS: Record<OnlineKitId, WeaponKitDef> = {
+  longsword: LONGSWORD_KIT,
+  maceshield: MACE_SHIELD_KIT,
+  spear: SPEAR_KIT,
+  axe: AXE_KIT,
+};
+
 const STANDARD_CONTENT = {
-  kits: { longsword: LONGSWORD_KIT },
+  kits: ONLINE_KITS,
   armors: ARMOR_PROFILES,
 };
 
@@ -33,6 +41,7 @@ interface Client {
   id: number;
   ws: WebSocket;
   name: string;
+  kit: OnlineKitId;
   room: Room | null;
   you: Side | null;
   alive: boolean;
@@ -65,7 +74,7 @@ interface Room {
   lastLoopTime: number;
 }
 
-function makeSim(): CombatSim {
+function makeSim(kits: [OnlineKitId, OnlineKitId]): CombatSim {
   return new CombatSim({
     ruleset: DUEL_RULESET,
     content: STANDARD_CONTENT,
@@ -73,7 +82,7 @@ function makeSim(): CombatSim {
       {
         id: 'p1',
         team: 0,
-        kitId: 'longsword',
+        kitId: kits[0],
         armorId: 'gambeson',
         pos: { x: -1.4, z: 0.12 },
         facing: Math.PI / 2,
@@ -81,13 +90,19 @@ function makeSim(): CombatSim {
       {
         id: 'p2',
         team: 1,
-        kitId: 'longsword',
+        kitId: kits[1],
         armorId: 'gambeson',
         pos: { x: 1.4, z: -0.12 },
         facing: -Math.PI / 2,
       },
     ],
   });
+}
+
+function roomKits(room: Room): [OnlineKitId, OnlineKitId] {
+  const p1 = room.players.find((p) => p.you === 'p1');
+  const p2 = room.players.find((p) => p.you === 'p2');
+  return [p1?.client.kit ?? 'longsword', p2?.client.kit ?? 'longsword'];
 }
 
 function send(ws: WebSocket, msg: ServerMessage): void {
@@ -189,8 +204,8 @@ export function startDuelServer(port = 8787): { httpServer: http.Server; close: 
       roomId: room.code,
       you: slot.you,
       opponentName: other?.client.name ?? '另一位归序者',
-      yourKit: 'longsword',
-      opponentKit: 'longsword',
+      yourKit: slot.client.kit,
+      opponentKit: other?.client.kit ?? 'longsword',
     };
   }
 
@@ -201,7 +216,7 @@ export function startDuelServer(port = 8787): { httpServer: http.Server; close: 
     b.you = 'p2';
     a.client.you = 'p1';
     b.client.you = 'p2';
-    room.sim = makeSim();
+    room.sim = makeSim(roomKits(room));
     room.score = [0, 0];
     room.round = 1;
     room.bestOf = BEST_OF;
@@ -220,7 +235,7 @@ export function startDuelServer(port = 8787): { httpServer: http.Server; close: 
 
   function resetRound(room: Room): void {
     room.round += 1;
-    room.sim = makeSim();
+    room.sim = makeSim(roomKits(room));
     room.phase = 'playing';
     room.roundOverTicks = 0;
     room.snapAcc = 0;
@@ -246,7 +261,7 @@ export function startDuelServer(port = 8787): { httpServer: http.Server; close: 
 
   function startRematch(room: Room): void {
     if (room.players.length !== 2) return;
-    room.sim = makeSim();
+    room.sim = makeSim(roomKits(room));
     room.score = [0, 0];
     room.round = 1;
     room.phase = 'playing';
@@ -509,6 +524,7 @@ export function startDuelServer(port = 8787): { httpServer: http.Server; close: 
     switch (msg.t) {
       case 'hello':
         if (msg.name) client.name = msg.name;
+        if (msg.kit) client.kit = msg.kit;
         break;
       case 'quick':
         handleQuick(client);
@@ -609,6 +625,7 @@ export function startDuelServer(port = 8787): { httpServer: http.Server; close: 
       id: nextClientId++,
       ws,
       name: `归序者${nextClientId - 1}`,
+      kit: 'longsword',
       room: null,
       you: null,
       alive: true,

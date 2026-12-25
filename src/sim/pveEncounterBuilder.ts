@@ -1,35 +1,43 @@
-import type { WeaponKitDef } from '../data/combatTypes.ts';
+import type { ArmorProfile, WeaponKitDef } from '../data/combatTypes.ts';
 import { CROSSBOW_KIT, RULESETS } from '../data/index.ts';
-import { CombatSim } from '../sim/combatSim.ts';
-import { makeTelegraphedKit } from '../sim/telegraph.ts';
-import { PVE_PROFILE, pvePatrolScale, pveTrialScale, resolvePveNumbers } from '../sim/pveProfile.ts';
+import { CombatSim } from './combatSim.ts';
+import { makeTelegraphedKit } from './telegraph.ts';
+import { PVE_PROFILE, pvePatrolScale, pveTrialScale, resolvePveNumbers } from './pveProfile.ts';
 import {
   CAPTAIN_HP_MUL,
+  enemyAffixDef,
+  enemyDisplayName,
   type EncounterCarry,
   type EncounterKind,
+  type EnemyAffixDef,
+  type EnemyAffixId,
   type WaveSpec,
-} from '../sim/pveEncounters.ts';
+} from './pveEncounters.ts';
 import {
   armorDurabilityOf,
   effectiveArmorProfile,
   gearPower,
   playerExtraMods,
-} from '../sim/progression.ts';
-import type { RuntimeContent } from './runtime.ts';
-import type { GameProgress } from './save.ts';
+  type ProgressionState,
+} from './progression.ts';
 
 export const PVE_ARENA_RADIUS = 6.4;
-const CAMP_ENEMIES = [
-  { id: 'p2', name: '土匪 · 长刀手', offset: { x: -1.9, z: 0.3 }, simPos: { x: -1.7, z: -0.5 } },
-  { id: 'p3', name: '土匪 · 锤盾卫', offset: { x: 1.9, z: 0.1 }, simPos: { x: 1.7, z: -0.2 } },
+const CAMP_ENEMY_POSITIONS = [
+  { x: -1.7, z: -0.5 },
+  { x: 1.7, z: -0.2 },
 ] as const;
+
+export interface EncounterContent {
+  kits: Record<string, WeaponKitDef>;
+  armors: Record<string, ArmorProfile>;
+}
 
 export interface EncounterSimInput {
   kind: EncounterKind;
   wave: WaveSpec;
   carry: EncounterCarry | null;
-  progress: GameProgress;
-  content: RuntimeContent;
+  progress: Pick<ProgressionState, 'mastery' | 'perks' | 'armorDurability'>;
+  content: EncounterContent;
   resolvedKit: string;
   resolvedArmor: string;
   resolveEnemyKit: (preferred: string, idx: number) => string;
@@ -43,10 +51,27 @@ export interface EncounterSimBuild {
   enemyNames: [string, string];
   enemyBaseKits: [string, string];
   enemyArmorIds: [string, string];
+  enemyAffixes: [EnemyAffixId | null, EnemyAffixId | null];
   armorId: string;
   kitId: string;
   captainActive: boolean;
   scales: { enemyHp: number; enemyStamina: number; enemyDamage: number };
+}
+
+/** Applies elite affix kit mods without touching action timing or telegraph windows. */
+export function applyEnemyAffixToKit(
+  kit: WeaponKitDef,
+  affix: EnemyAffixDef | null,
+): WeaponKitDef {
+  if (!affix || (affix.moveSpeedMul === 1 && affix.lifestealPct === 0)) return kit;
+  const mods = { ...(kit.mods ?? {}) };
+  if (affix.lifestealPct !== 0) {
+    mods.lifestealPct = (mods.lifestealPct ?? 0) + affix.lifestealPct;
+  }
+  if (affix.moveSpeedMul !== 1) {
+    mods.moveSpeedMul = (mods.moveSpeedMul ?? 1) * affix.moveSpeedMul;
+  }
+  return { ...kit, mods };
 }
 
 export function buildEncounterSim(input: EncounterSimInput): EncounterSimBuild {
@@ -77,18 +102,26 @@ export function buildEncounterSim(input: EncounterSimInput): EncounterSimBuild {
   const p3BaseKit = resolveBase(wave.enemies[1].baseKit, 1);
   const p2Kit = `pve_${p2BaseKit}`;
   const p3Kit = `pve_${p3BaseKit}`;
+  const p2Affix = enemyAffixDef(wave.enemies[0].affix);
+  const p3Affix = enemyAffixDef(wave.enemies[1].affix);
   const pveKits: Record<string, WeaponKitDef> = { ...content.kits, crossbow: CROSSBOW_KIT };
-  pveKits[p2Kit] = makeTelegraphedKit(
-    pveKits[p2BaseKit]!,
-    p2Kit,
-    profile.windup,
-    numbers.enemyDamageMul,
+  pveKits[p2Kit] = applyEnemyAffixToKit(
+    makeTelegraphedKit(
+      pveKits[p2BaseKit]!,
+      p2Kit,
+      profile.windup,
+      numbers.enemyDamageMul * (p2Affix?.damageMul ?? 1),
+    ),
+    p2Affix,
   );
-  pveKits[p3Kit] = makeTelegraphedKit(
-    pveKits[p3BaseKit]!,
-    p3Kit,
-    profile.windup,
-    numbers.enemyDamageMul,
+  pveKits[p3Kit] = applyEnemyAffixToKit(
+    makeTelegraphedKit(
+      pveKits[p3BaseKit]!,
+      p3Kit,
+      profile.windup,
+      numbers.enemyDamageMul * (p3Affix?.damageMul ?? 1),
+    ),
+    p3Affix,
   );
   const enemyArmorP2 = input.resolveArmorId(wave.enemies[0].armor);
   const enemyArmorP3 = input.resolveArmorId(wave.enemies[1].armor);
@@ -110,8 +143,14 @@ export function buildEncounterSim(input: EncounterSimInput): EncounterSimBuild {
     p1Stamina = profile.player.stamina;
     p1MaxStamina = p1Stamina;
   }
-  const p2Hp = numbers.enemyHp[wave.enemies[0].hpIndex];
-  const p3BaseHp = numbers.enemyHp[wave.enemies[1].hpIndex];
+  const p2Hp = Math.max(
+    1,
+    Math.round(numbers.enemyHp[wave.enemies[0].hpIndex] * (p2Affix?.hpMul ?? 1)),
+  );
+  const p3BaseHp = Math.max(
+    1,
+    Math.round(numbers.enemyHp[wave.enemies[1].hpIndex] * (p3Affix?.hpMul ?? 1)),
+  );
   const captainActive = wave.enemies[1].name.includes('队长');
   const p3Hp = captainActive ? Math.round(p3BaseHp * CAPTAIN_HP_MUL) : p3BaseHp;
   const enemyStamina = numbers.enemyStamina;
@@ -146,7 +185,7 @@ export function buildEncounterSim(input: EncounterSimInput): EncounterSimBuild {
         team: 1,
         kitId: p2Kit,
         armorId: enemyArmorP2,
-        pos: { ...CAMP_ENEMIES[0].simPos },
+        pos: { ...CAMP_ENEMY_POSITIONS[0] },
         facing: 0,
         hp: p2Hp,
         maxHp: p2Hp,
@@ -158,7 +197,7 @@ export function buildEncounterSim(input: EncounterSimInput): EncounterSimBuild {
         team: 1,
         kitId: p3Kit,
         armorId: enemyArmorP3,
-        pos: { ...CAMP_ENEMIES[1].simPos },
+        pos: { ...CAMP_ENEMY_POSITIONS[1] },
         facing: 0,
         hp: p3Hp,
         maxHp: p3Hp,
@@ -171,9 +210,10 @@ export function buildEncounterSim(input: EncounterSimInput): EncounterSimBuild {
     sim,
     p2BaseKit,
     p3BaseKit,
-    enemyNames: [wave.enemies[0].name, wave.enemies[1].name],
+    enemyNames: [enemyDisplayName(wave.enemies[0]), enemyDisplayName(wave.enemies[1])],
     enemyBaseKits: [p2BaseKit, p3BaseKit],
     enemyArmorIds: [enemyArmorP2, enemyArmorP3],
+    enemyAffixes: [wave.enemies[0].affix ?? null, wave.enemies[1].affix ?? null],
     armorId: p1Armor,
     kitId: p1Kit,
     captainActive,

@@ -19,6 +19,7 @@ import {
   repairAllArmor,
   weaponFamily,
 } from '../sim/progression.ts';
+import { BANDAGE_MAX, BANDAGE_PRICE, buyBandage } from '../sim/economy.ts';
 
 export function openArmory(
   ui: UI,
@@ -51,6 +52,8 @@ export function openArmory(
     .join(' · ');
 
   const repairCost = armorRepairCost(progress, armorIds);
+  const bandageFull = progress.bandages >= BANDAGE_MAX;
+  const canBuyBandage = !bandageFull && progress.gold >= BANDAGE_PRICE;
   const equippedPerks = progress.perks.filter((id) => !!findPerk(id)).slice(0, MAX_EQUIPPED_PERKS);
 
   const kitButtons = kitIds
@@ -122,9 +125,10 @@ export function openArmory(
     </div>
     <div class="armory-box" style="margin-top:12px">
       <h3>装备维护</h3>
-      <p class="muted">胜利后按承受伤害损耗当前护甲耐久；耐久低于 40% 开始降低防护，归零后防护失效并停用特殊词条。修理费用：每 10 点耐久 1 金币。</p>
+      <p class="muted">胜利后按承受伤害损耗当前护甲耐久；耐久低于 40% 开始降低防护，归零后防护失效并停用特殊词条。修理费用：每 10 点耐久 1 金币。军械架也出售绷带（${BANDAGE_PRICE} 金币 / 条，上限 ${BANDAGE_MAX} 条）。</p>
       <div class="action-row">
         <button class="btn" id="armor-repair" ${repairCost <= 0 ? 'disabled' : ''}>修理全部护甲（${repairCost} 金币）</button>
+        <button class="btn" id="bandage-buy" ${canBuyBandage ? '' : 'disabled'}>${bandageFull ? `绷带已满（${BANDAGE_MAX}）` : `购买绷带（${BANDAGE_PRICE} 金币）`}</button>
       </div>
     </div>
     <div class="action-row"><button class="btn primary" id="armory-close">装备完毕</button></div>
@@ -196,6 +200,21 @@ export function openArmory(
     save();
     onChange?.();
     ui.toast(`已修理全部护甲，花费 ${result.cost} 金币`);
+    openArmory(ui, progress, save, content, onChange);
+  });
+  body.querySelector('#bandage-buy')?.addEventListener('click', () => {
+    const result = buyBandage(progress);
+    if (!result.ok) {
+      ui.toast(
+        result.reason === 'full'
+          ? `绷带已达上限 ${BANDAGE_MAX} 条`
+          : `金币不足：购买绷带需要 ${BANDAGE_PRICE} 金币`,
+      );
+      return;
+    }
+    save();
+    onChange?.();
+    ui.toast(`已购买绷带（剩余 ${progress.bandages} / ${BANDAGE_MAX}）`);
     openArmory(ui, progress, save, content, onChange);
   });
   body.querySelector('#armory-close')?.addEventListener('click', () => ui.closeModal());

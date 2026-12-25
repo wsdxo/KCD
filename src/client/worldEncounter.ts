@@ -7,6 +7,7 @@ import {
   enemyAIConfig,
   type EncounterCarry,
   type EncounterKind,
+  type EnemyAffixId,
   type WaveSpec,
 } from '../sim/pveEncounters.ts';
 import { PVE_PROFILE } from '../sim/pveProfile.ts';
@@ -20,11 +21,11 @@ import type { PostFX } from './postfx.ts';
 import type { GameProgress } from './save.ts';
 import type { UI } from './ui.ts';
 import { openCombatPauseModal } from './encounterUI.ts';
-import { clone } from './runtime.ts';
 import { CombatSession } from './combatSession.ts';
-import { buildEncounterSim } from './worldEncounterSim.ts';
+import { buildEncounterSim } from '../sim/pveEncounterBuilder.ts';
 import { placeOutsideCamp, resolveEncounterResult } from './worldEncounterResult.ts';
 import type { WorldEncounterHost } from './worldEncounterHost.ts';
+import { cloneProgressSnapshot } from '../sim/pveSettlement.ts';
 
 export class WorldEncounter {
   submode: 'explore' | 'combat' = 'explore';
@@ -44,6 +45,7 @@ export class WorldEncounter {
   private kitId = 'longsword';
   private enemyNames: [string, string] = ['', ''];
   private enemyBaseKits: [string, string] = ['longsword', 'maceshield'];
+  private enemyAffixes: [EnemyAffixId | null, EnemyAffixId | null] = [null, null];
   private captainActive = false;
   private captainEnraged = false;
   private readonly combatCamPos = new THREE.Vector3();
@@ -87,6 +89,7 @@ export class WorldEncounter {
     this.waves = [];
     this.captainActive = false;
     this.captainEnraged = false;
+    this.enemyAffixes = [null, null];
     this.preCombatProgress = null;
     this.submode = 'explore';
   }
@@ -103,7 +106,7 @@ export class WorldEncounter {
     this.kind = kind;
     this.waveIndex = waveIndex;
     const wave = this.waves[waveIndex]!;
-    if (waveIndex === 0) this.preCombatProgress = clone(this.progress);
+    if (waveIndex === 0) this.preCombatProgress = cloneProgressSnapshot(this.progress);
     this.carry = carry;
 
     const build = buildEncounterSim({
@@ -127,6 +130,7 @@ export class WorldEncounter {
     this.kitId = build.kitId;
     this.enemyNames = build.enemyNames;
     this.enemyBaseKits = build.enemyBaseKits;
+    this.enemyAffixes = build.enemyAffixes;
     this.captainActive = build.captainActive;
     this.captainEnraged = false;
     this.tokenHolder = 'p2';
@@ -330,7 +334,8 @@ export class WorldEncounter {
     isCaptain = false,
     enraged = false,
   ): DuelAI {
-    return new DuelAI(owner, 'p1', enemyAIConfig(owner, baseKit, isCaptain, enraged), {
+    const affix = this.enemyAffixes[owner === 'p2' ? 0 : 1] ?? undefined;
+    return new DuelAI(owner, 'p1', enemyAIConfig(owner, baseKit, isCaptain, enraged, affix), {
       allowAttack: () =>
         this.session != null &&
         (this.tokenHolder === owner || (isCaptain && this.captainEnraged)),
@@ -439,6 +444,10 @@ export class WorldEncounter {
     const kind = this.kind;
     const waveIndex = this.waveIndex;
     const waveCount = this.waves.length;
+    const eliteAffixes = this.waves.reduce(
+      (count, wave) => count + wave.enemies.filter((enemy) => enemy.affix).length,
+      0,
+    );
     this.session = null;
     this.combatModels.clear();
     this.submode = 'explore';
@@ -458,6 +467,7 @@ export class WorldEncounter {
         armorId: this.armorId,
         kitId: this.kitId,
         carry: this.carry,
+        eliteAffixes,
         preCombatProgress: this.preCombatProgress,
       },
       sim,

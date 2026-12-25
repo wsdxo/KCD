@@ -68,15 +68,15 @@ npm run build
 npm run serve
 ```
 
-- `npm run build` 生成 `dist/index.html`（游戏，约 813 KB）与 `dist/editor.html`（编辑器，约 906 KB），JS/CSS 全部内联。
+- `npm run build` 生成 `dist/index.html`（游戏，约 818 KB）与 `dist/editor.html`（编辑器，约 906 KB），JS/CSS 全部内联。
 - `npm run serve` 启动 `server/server.ts`，在同一端口（默认 8787）托管静态文件与在线决斗 WebSocket。打开 **http://127.0.0.1:8787/**，编辑器在 **http://127.0.0.1:8787/editor.html**。
 - 如果只想单机试玩而不需要在线，也可以只启动 `npm run dev:ui`（Vite）或 `npm run dev:server` 单独调试某一端。
 
 ### 验证命令
 
 ```powershell
-npm run check   # 一次执行 typecheck + 63 项测试 + 构建
-npm test        # 63 项单元测试：战斗 20 + AI 4 + 输入 3 + 装备/养成 9 + PVE 快慢刀/成长 4 + 谜题/世界观 8 + 成长/巡逻 3 + 架构约束 4 + 存档迁移 5 + 在线协议/房间 3
+npm run check   # 一次执行 typecheck + 78 项测试 + 构建
+npm test        # 78 项单元测试：战斗 20 + AI 4 + 输入 3 + 装备/养成 9 + PVE 快慢刀/成长 4 + 谜题/世界观 8 + 成长/巡逻 3 + 架构约束 4 + 存档迁移 5 + 在线协议/房间 4 + PVE 结算 6 + 遭遇构建/词缀 6 + 经济/补给 2
 npm run typecheck
 npm run build
 ```
@@ -197,7 +197,7 @@ npm run build
 3. **镜厅决斗（在线 1v1）**：
    - **测试方法**：打开两个浏览器窗口（或一个普通窗口 + 一个隐身窗口），都访问 `http://127.0.0.1:5173/`（一键启动/`npm start`；生产模式为 `http://127.0.0.1:8787/`）→ 进入鉴律场。
    - 两边都点「快速匹配 1v1」；或 A 点「创建房间」得到 4 位房间码，B 输入房间码后「加入房间」。
-   - 规则：服务器权威 60 Hz 模拟、30 Hz 输入/快照，标准化双长剑+轻甲，**五局三胜**，断线/离开判负；结算后双方可「再来一局」。界面显示延迟、比分与回合。
+   - 规则：服务器权威 60 Hz 模拟、30 Hz 输入/快照，准备区可选 4 套标准化 T1 流派（长剑 / 锤盾 / 长枪 / 战斧）+ 统一棉甲，**五局三胜**，断线/离开判负；结算后双方可「再来一局」。界面显示延迟、比分与回合。
 
 ## 知识机关提示与参考答案（含剧透）
 
@@ -291,7 +291,10 @@ src/
   sim/telegraph.ts           PVE 快慢刀前摇与伤害缩放
   sim/pveProfile.ts          PVE 固定单档配置与后续数值成长入口
   sim/progression.ts         解锁、熟练度、耐久、修理、Perk 判定与配装修正的纯规则
-  sim/pveEncounters.ts       营地/试炼/巡逻的波次定义与敌人 AI 配置
+  sim/pveEncounters.ts       营地/试炼/巡逻的波次定义、精英词缀与敌人 AI 配置
+  sim/pveEncounterBuilder.ts 纯函数遭遇构建器（快慢刀、词缀数值、carry、护甲耐久）
+  sim/pveSettlement.ts       PVE 波次继承、奖励结算、熟练度/护甲磨损与失败回档
+  sim/economy.ts             军械架绷带价格/上限与原子购买规则
   sim/patrol.ts              巡逻/警戒/追击/回巢纯状态机
   sim/gearMods.ts            武器/护甲机制合并（格挡、弹反、破甲、减伤等）
   data/gear.ts               T1–T4 装备元数据、流派描述与解锁条件
@@ -303,16 +306,16 @@ src/
                              effects/postfx/audio/save/runtime/online/combatFeedback/
                              progressActions/loreUI/mapUI/noticeUI/puzzleHintsUI/
                              logicPuzzleUI/deadlockPuzzleUI/beaconPuzzleUI/armoryUI/
-                             encounterUI/worldUI/worldEncounter/worldEncounterSim/
+                             encounterUI/worldUI/worldEncounter/
                              worldEncounterResult/worldEncounterHost/arenaTrainingMode/
-                             arenaOnlineMode/arenaStage/arenaContent/arenaTypes/
+                             arenaOnlineMode/arenaOnlineTransport/arenaStage/arenaContent/arenaTypes/
                              arenaTrainingUI/arenaOnlineUI/arenaHubUI/combatSession/html/titleScene
   online/protocol.ts         在线协议共享判别联合类型与运行时校验（client/server 共用）
   editor/                    React 编辑器：store、EditorApp、World/Combat/Lore/Puzzles/Assets
 server/
   server.ts                  在线决斗 WS 服务器 + 静态托管
   dev.ts                     一条命令同时启动 WS 服务器 + Vite 开发服务
-tests/                       战斗 20 + AI 4 + 输入映射 3 + 装备/养成 9 + PVE 快慢刀/成长 4 + 谜题/世界观 8 + 成长/巡逻 3 + 架构约束 4 + 存档 5 + 在线协议/房间 3 = 63 项测试
+tests/                       战斗 20 + AI 4 + 输入映射 3 + 装备/养成 9 + PVE 快慢刀/成长 4 + 谜题/世界观 8 + 成长/巡逻 3 + 架构约束 4 + 存档 5 + 在线协议/房间 4 + PVE 结算 6 + 遭遇构建/词缀 6 + 经济/补给 2 = 78 项测试
 docs/                        规划、战斗规范、工程与代码规范（CodeStandards.md）、世界观设计、截图
 scripts/build-html.mjs       从 template.html 生成 index.html
 scripts/launch.mjs           一键启动/停止、依赖检查、端口选择与自动开浏览器
@@ -326,8 +329,8 @@ editor.html                  编辑器入口
 
 ## 已知限制（MVP 范围）
 
-- **在线服务器为单进程内存态**：无账号、数据库、段位、匹配评分、房间持久化、观战或回放；服务器重启会清空房间；无断线重连（断线判负）；无客户端预测/回滚，高延迟时操作反馈受 30Hz 上行与服务器权威影响；仅支持两名玩家标准化长剑决斗。
-- **PVE 是微型开放世界**：营地遭遇 + 两波试炼 + 林道巡逻队、三个知识机关与一个主要任务链；没有完整任务网、对话树、商店、NPC 日程或更多敌人波次。装备已分 T1–T4，并已加入熟练度、Perk、护甲耐久、绷带与固定战利品掉落；仍无随机词条掉落、背包库存、护甲/武器强化或商店购买。AI 是确定性规则/状态机（`DuelAI`），未接入规划中的 GAS/StateTree/行为树；探索与巡逻由 `WorldMode` 管理，遭遇战斗与结算由 `WorldEncounter` 管理。
+- **在线服务器为单进程内存态**：无账号、数据库、段位、匹配评分、房间持久化、观战或回放；服务器重启会清空房间；无断线重连（断线判负）；无客户端预测/回滚，高延迟时操作反馈受 30Hz 上行与服务器权威影响；仅支持两名玩家、4 套标准化 T1 流派（长剑/锤盾/长枪/战斧）+ 统一棉甲。
+- **PVE 是微型开放世界**：营地遭遇 + 两波试炼 + 林道巡逻队、三个知识机关与一个主要任务链；试炼与巡逻敌人带有铁壁/嗜血/迅捷精英词缀（只改数值与倾向，不改出招前摇），击败词缀敌人额外获得金币。没有完整任务网、对话树、NPC 日程或更多敌人波次。装备已分 T1–T4，并已加入熟练度、Perk、护甲耐久、绷带与固定战利品掉落；军械架可用金币购买绷带（12 金币/条，上限 9 条）并修理护甲；仍无随机词条掉落、背包库存、护甲/武器强化或完整商店。AI 是确定性规则/状态机（`DuelAI`），未接入规划中的 GAS/StateTree/行为树；探索与巡逻由 `WorldMode` 管理，遭遇战斗与结算由 `WorldEncounter` 管理。
 - **内容仅部分实装**：ML 泛化、RL 试炼、LLM 言灵在设定、手稿与 Codex 中有完整线索，但交互玩法（书库/训鹰/习律傀儡/回声神谕）尚未实现。
 - **程序化美术与合成音频**：低多边形角色/场景与 WebAudio 合成音效，没有外部贴图、模型、动画、环境音库；需要 WebGL2。若帧率低可加 `?q=low`（低画质、关闭阴影、减少泛光）。
 - **编辑器为本地浏览器覆盖**：不会直接写入仓库文件；内容保存在 `localStorage`，换浏览器/机器需用「导出 JSON / 导入 JSON」。没有多人协同或资源文件导入；Assets 模式主要做总览与 PIE 设置；无独立任务/对话/AI 行为编辑器；World 拖拽在松开时整体重建场景。

@@ -111,6 +111,14 @@ test('protocol: client and server parsers reject malformed frames', () => {
     parseServerMessage(JSON.stringify({ t: 'matched', roomId: 'Q123', you: 'p3' })),
     null,
   );
+  assert.equal(
+    parseClientMessage(JSON.stringify({ t: 'hello', name: '甲', kit: 'crossbow' })),
+    null,
+  );
+  const hello = parseClientMessage(JSON.stringify({ t: 'hello', name: ' 甲 ', kit: 'spear' }));
+  assert.ok(hello && hello.t === 'hello');
+  assert.equal(hello.name, '甲');
+  assert.equal(hello.kit, 'spear');
 });
 
 test('server: quick match connects two players, relays input, and handles forfeit', async () => {
@@ -138,6 +146,8 @@ test('server: quick match connects two players, relays input, and handles forfei
     assert.equal(matchedB.you, 'p2');
     assert.equal(matchedA.opponentName, '乙');
     assert.equal(matchedB.opponentName, '甲');
+    assert.equal(matchedA.yourKit, 'longsword');
+    assert.equal(matchedB.yourKit, 'longsword');
 
     a.send({
       t: 'input',
@@ -170,6 +180,41 @@ test('server: quick match connects two players, relays input, and handles forfei
     assert.ok(over.t === 'matchOver');
     assert.equal(over.reason, 'forfeit');
     assert.equal(over.winnerId, 'p2');
+  } finally {
+    a.close();
+    b.close();
+    server.close();
+  }
+});
+
+test('server: online duel honors selected kits for both fighters', async () => {
+  const server = await startTestServer();
+  const url = `ws://127.0.0.1:${server.port}/ws`;
+  const a = new TestClient(url);
+  const b = new TestClient(url);
+  try {
+    await Promise.all([a.open(), b.open()]);
+    a.send({ t: 'hello', name: '矛手', kit: 'spear' });
+    b.send({ t: 'hello', name: '斧手', kit: 'axe' });
+    a.send({ t: 'quick' });
+    await a.next((m) => m.t === 'queued');
+    b.send({ t: 'quick' });
+    const [matchedA, matchedB] = await Promise.all([
+      a.next((m) => m.t === 'matched'),
+      b.next((m) => m.t === 'matched'),
+    ]);
+    assert.ok(matchedA.t === 'matched' && matchedB.t === 'matched');
+    assert.equal(matchedA.yourKit, 'spear');
+    assert.equal(matchedA.opponentKit, 'axe');
+    assert.equal(matchedB.yourKit, 'axe');
+    assert.equal(matchedB.opponentKit, 'spear');
+
+    const snapshot = await a.next((m) => m.t === 'snapshot');
+    assert.ok(snapshot.t === 'snapshot');
+    const p1 = snapshot.snap.combatants.find((c) => c.id === 'p1');
+    const p2 = snapshot.snap.combatants.find((c) => c.id === 'p2');
+    assert.equal(p1?.kitId, 'spear');
+    assert.equal(p2?.kitId, 'axe');
   } finally {
     a.close();
     b.close();

@@ -1,4 +1,5 @@
 import type { UI } from './ui.ts';
+import { isOnlineKitId, type OnlineKitId } from '../online/protocol.ts';
 
 export interface ArenaHubActions {
   onTrainDummy: () => void;
@@ -7,6 +8,7 @@ export interface ArenaHubActions {
   onCreateRoom: () => void;
   onJoinRoom: (code: string) => void;
   onLeave: () => void;
+  onKitChange: (kit: OnlineKitId) => void;
 }
 
 export function bindArenaHubControls(ui: UI, actions: ArenaHubActions): void {
@@ -28,6 +30,9 @@ export function bindArenaHubControls(ui: UI, actions: ArenaHubActions): void {
     if (e.key === 'Enter') join();
   });
   ui.arenaLeave.addEventListener('click', actions.onLeave);
+  ui.arenaKitSelect.addEventListener('change', () => {
+    if (isOnlineKitId(ui.arenaKitSelect.value)) actions.onKitChange(ui.arenaKitSelect.value);
+  });
 }
 
 /** Clears overlays and combat HUD when entering/returning to the arena hub. */

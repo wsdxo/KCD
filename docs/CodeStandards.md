@@ -111,7 +111,7 @@ editor -> data / core
 |---|---|---|
 | `src/client/worldMode.ts` | 仍偏大（约 940 行），探索交互与世界编排集中 | 战斗已迁入 `WorldEncounter`；新功能优先加到 `sim/`、`worldEncounter*` 或独立视图 |
 | `src/client/scenes.ts`、`knight.ts`、`server/server.ts` | 历史大文件（约 986 / 849 / 648 行） | 架构测试锁定行数预算；修改对应系统时按场景/模型/房间阶段拆分，只减不增 |
-| `src/client/worldEncounter.ts`、`arenaOnlineMode.ts` | 控制器已低于 600 行阈值但高于 400 行目标（约 476 / 573 行） | 继续增长前先拆目标令牌/相机或在线传输/快照处理；禁止继续堆入 UI 模板 |
+| `src/client/worldEncounter.ts` | 控制器已低于 600 行阈值但高于 400 行目标（约 481 行） | 继续增长前先拆目标令牌/相机处理；禁止继续堆入 UI 模板 |
 | `src/sim/combatSim.ts` | `evaluateRequest` / `applyResolved` 分支多 | 保持纯函数与回归测试；后续按伤害/防御阶段拆 resolver |
 
 新增债务必须更新本表并给出处理计划。
@@ -131,5 +131,10 @@ editor -> data / core
 - 谜题视图拆分：删除 727 行的 `src/client/puzzlesUI.ts`，拆为 `progressActions.ts`、`loreUI.ts`、`mapUI.ts`、`noticeUI.ts`、`puzzleHintsUI.ts`、`logicPuzzleUI.ts`、`deadlockPuzzleUI.ts`、`beaconPuzzleUI.ts`。
 - 竞技场控制器：新增 `arenaTrainingMode.ts`、`arenaOnlineMode.ts`、`arenaStage.ts`、`arenaContent.ts`、`arenaTypes.ts`；`arenaMode.ts` 约 1075 → 233 行，训练与在线对局不再堆在入口类中。
 - 世界遭遇控制器：新增 `worldEncounter.ts`、`worldEncounterSim.ts`、`worldEncounterResult.ts`、`worldEncounterHost.ts`；`worldMode.ts` 约 1590 → 940 行，战斗循环/波次/结算从探索模式剥离。
-- 架构护栏：`tests/architecture.test.ts` 增至 4 项，新增运行时显式 `any` 检查与文件行数预算；当前共 63 项测试通过。
-- 当前仍未完成的主要债务：`worldMode.ts` 仍在 800 行软上限之上；`worldEncounter.ts` / `arenaOnlineMode.ts` 高于 400 行目标；`scenes.ts`、`knight.ts`、`server.ts`、`combatSim.ts` 仍在遗产清单内。新增功能应优先投向 `sim/` 或独立模块，不得继续膨胀这些文件。
+- 架构护栏：`tests/architecture.test.ts` 增至 4 项，新增运行时显式 `any` 检查与文件行数预算；当前共 78 项测试通过。
+- PVE 纯规则与测试：新增 `src/sim/pveSettlement.ts`（跨波 carry、模式奖励、熟练度/护甲结算、失败快照恢复）与 `src/sim/pveEncounterBuilder.ts`（快慢刀、词缀数值、carry 与护甲耐久构建）；`worldEncounterResult.ts` 只保留世界放置与弹窗编排。新增 `tests/pveSettlement.test.ts`（5 项）与 `tests/pveEncounterBuilder.test.ts`（6 项），当前共 74 项测试通过。
+- 玩法纵深（精英词缀）：`src/sim/pveEncounters.ts` 新增铁壁/嗜血/迅捷词缀；词缀只修改生命、伤害、移速、吸血与 AI 倾向，不改变任何动作前摇、hitTicks 或读招窗口；试炼与巡逻波次已接入，HUD 敌人名显示词缀标签。
+- 在线多流派与拆分：`src/online/protocol.ts` 增加 `ONLINE_KIT_IDS` / `OnlineKitId` 白名单与 `hello.kit` 校验；服务端按玩家所选 T1 流派（长剑/锤盾/长枪/战斧）构建双方 `CombatSim`，准备区增加流派选择。`arenaOnlineMode.ts` 缩至约 384 行，传输/快照抽到 `arenaOnlineTransport.ts`（约 294 行），两者均回到 400 行目标内。
+- PVE 经济与补给：新增 `src/sim/economy.ts`（绷带 12 金币 / 条、上限 9 条、原子购买），军械架增加购买绷带入口；`pveSettlement.ts` 对每个被击败的词缀敌人额外结算 10 金币，胜利弹窗展示精英战利品；新增 `tests/economy.test.ts`（2 项）与精英战利品结算测试。
+- 真实流程冒烟：通过 `scripts/cdp.mjs` 在无头 Chrome 中跑通标题→准备区流派选择→木桩/陪练面板→在线长枪 vs 战斧匹配与断线结算→营地暂停撤退→试炼两波词缀与结算→巡逻词缀与结算→军械架购买绷带；同时修复了模板修改后漏生成 `index.html` 的启动问题。
+- 当前仍未完成的主要债务：`worldMode.ts` 仍在 800 行软上限之上；`worldEncounter.ts` 高于 400 行目标；`scenes.ts`、`knight.ts`、`server.ts`、`combatSim.ts` 仍在遗产清单内。新增功能应优先投向 `sim/` 或独立模块，不得继续膨胀这些文件。
