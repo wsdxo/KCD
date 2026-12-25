@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { RULESETS } from '../data/index.ts';
 import { CombatSim } from '../sim/combatSim.ts';
+import { TRAINING_PROPS } from '../data/destructibles.ts';
 import { DuelAI, aiConfigFromPreset, type AIPresetName, type DuelAIConfig } from '../sim/ai.ts';
 import type { Sfx } from './audio.ts';
 import type { CombatInput } from './controls.ts';
@@ -50,6 +51,8 @@ export class ArenaTrainingMode {
   private hits = 0;
   private time = 0;
   private readonly models = new Map<string, KnightModel>();
+  private propGroup: THREE.Group | null = null;
+  private readonly propMeshes = new Map<string, THREE.Mesh>();
 
   constructor(private readonly deps: ArenaTrainingDeps) {}
 
@@ -76,6 +79,7 @@ export class ArenaTrainingMode {
     this.active = false;
     this.session = null;
     this.models.clear();
+    this.clearProps();
   }
 
   update(dt: number, time: number): void {
@@ -97,10 +101,14 @@ export class ArenaTrainingMode {
           return { move: fi.move, stance: fi.stance, press: fi.press };
         },
       });
+      for (const prop of sim.state.props) {
+        const mesh = this.propMeshes.get(prop.id);
+        if (mesh && !prop.alive) mesh.visible = false;
+      }
     }
     session.updateThreat((attacker, info) => {
       ui.setWorldThreatMarker(
-        new THREE.Vector3(attacker.pos.x, 2.65, attacker.pos.z),
+        new THREE.Vector3(attacker.pos.x, 2.65 + attacker.y, attacker.pos.z),
         stage.camera,
         { lane: info.lane, ticks: info.ticks, category: info.category },
       );
@@ -145,12 +153,14 @@ export class ArenaTrainingMode {
     const sim = new CombatSim({
       ruleset: RULESETS.duel,
       content,
+      props: TRAINING_PROPS,
       fighters: [
         {
           id: 'p1',
           team: 0,
           kitId: p1Kit,
           armorId: armor,
+          strength: progress.attributes.strength,
           pos: { x: -1.35, z: 0.12 },
           facing: Math.PI / 2,
         },
@@ -201,6 +211,7 @@ export class ArenaTrainingMode {
       camera: stage.camera,
       models: this.models,
       center: stage.zero,
+      scene: stage.scene,
       localId: 'p1',
       onShake: (a) => stage.addTrauma(a),
       onEvents: (events) => {
@@ -217,6 +228,7 @@ export class ArenaTrainingMode {
       },
     });
     if (ai) this.session.addAI('p2', ai);
+    this.buildProps();
     this.refreshPanel();
     ui.updatePlayer({
       name: '归序者',
@@ -234,6 +246,46 @@ export class ArenaTrainingMode {
     this.deps.audio.play('ui');
     this.setupSim();
     this.deps.ui.toast(this.kind === 'dummy' ? '木桩已重置' : '陪练回合已重置');
+  }
+
+  private clearProps(): void {
+    if (this.propGroup) {
+      this.deps.stage.scene.remove(this.propGroup);
+      this.propGroup.traverse((obj) => {
+        const mesh = obj as THREE.Mesh;
+        mesh.geometry?.dispose();
+        if (Array.isArray(mesh.material)) mesh.material.forEach((m) => m.dispose());
+        else mesh.material?.dispose();
+      });
+    }
+    this.propGroup = null;
+    this.propMeshes.clear();
+  }
+
+  private buildProps(): void {
+    this.clearProps();
+    if (!this.session) return;
+    const group = new THREE.Group();
+    for (const prop of this.session.sim.state.props) {
+      const height = prop.kind === 'barrel' ? prop.radius * 2.2 : prop.radius * 1.7;
+      const geo =
+        prop.kind === 'barrel'
+          ? new THREE.CylinderGeometry(prop.radius, prop.radius * 0.92, height, 12)
+          : new THREE.BoxGeometry(prop.radius * 1.8, height, prop.radius * 1.8);
+      const mat = new THREE.MeshStandardMaterial({
+        color: prop.kind === 'barrel' ? 0x7a5230 : 0x8b6538,
+        roughness: 0.9,
+        metalness: 0.05,
+      });
+      const mesh = new THREE.Mesh(geo, mat);
+      mesh.position.set(prop.pos.x, height * 0.5, prop.pos.z);
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+      group.add(mesh);
+      this.propMeshes.set(prop.id, mesh);
+    }
+    this.propGroup = group;
+    this.deps.stage.scene.add(group);
   }
 
   private refreshPanel(): void {

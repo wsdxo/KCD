@@ -4,6 +4,8 @@ export type GearUnlock = 'start' | 'camp' | 'seal' | 'arena';
 
 export interface GearMeta {
   slot: GearSlot;
+  /** Equipment weight in kg, used by loadout/mobility/effective-mass rules. */
+  weight: number;
   tier: GearTier;
   role: string;
   summary: string;
@@ -39,6 +41,7 @@ export const GEAR_META: Record<string, GearMeta> = {
   /* ---------------- weapons ---------------- */
   longsword: {
     slot: 'weapon',
+    weight: 3.2,
     tier: 1,
     role: '均衡 · 入门',
     summary: '制式长剑：斩刺均衡，轻重击节奏标准，适合熟悉架势、格挡与弹反。',
@@ -51,6 +54,7 @@ export const GEAR_META: Record<string, GearMeta> = {
   },
   maceshield: {
     slot: 'weapon',
+    weight: 5.4,
     tier: 1,
     role: '轮椅 · 入门',
     summary: '旧锤盾：钝击克甲，重击带霸体，慢一点但容错高，是最简单的稳健流派起点。',
@@ -63,6 +67,7 @@ export const GEAR_META: Record<string, GearMeta> = {
   },
   spear: {
     slot: 'weapon',
+    weight: 3.6,
     tier: 1,
     role: '距离 · 技巧',
     summary: '长枪：攻击距离最远，穿刺伤害稳定，擅长用距离与节奏压制；近身缠斗较弱。',
@@ -75,6 +80,7 @@ export const GEAR_META: Record<string, GearMeta> = {
   },
   sword_riposte: {
     slot: 'weapon',
+    weight: 2.6,
     tier: 2,
     role: '技巧 · 弹反',
     summary: '决斗刺剑：单发偏低，但出手快、耗体低；弹反判定更宽，成功弹反后反击伤害大幅提高。',
@@ -89,6 +95,7 @@ export const GEAR_META: Record<string, GearMeta> = {
   },
   maceshield_bulwark: {
     slot: 'weapon',
+    weight: 7.2,
     tier: 2,
     role: '轮椅 · 稳健',
     summary: '壁垒锤盾：格挡极稳、削血很少，破防更强，命中还能吸血，适合不想背帧数的玩家。',
@@ -103,6 +110,7 @@ export const GEAR_META: Record<string, GearMeta> = {
   },
   axe: {
     slot: 'weapon',
+    weight: 3.8,
     tier: 2,
     role: '重击 · 破防',
     summary: '裂甲战斧：挥砍伤害与破防很高，重击带霸体；较慢且格挡消耗偏高。',
@@ -115,6 +123,7 @@ export const GEAR_META: Record<string, GearMeta> = {
   },
   greatsword: {
     slot: 'weapon',
+    weight: 6.4,
     tier: 3,
     role: '高风险 · 高收益',
     summary: '断律双手巨剑：单发伤害与破甲极高，慢刀命中就能重创敌人；但动作更慢、防守代价大，需要靠读招闪避或抢先打断。',
@@ -128,6 +137,7 @@ export const GEAR_META: Record<string, GearMeta> = {
   },
   spear_pike: {
     slot: 'weapon',
+    weight: 4.8,
     tier: 3,
     role: '距离 · 压制',
     summary: '拒马长枪：攻击距离与穿刺进一步提升，前摇更短并可获得额外弹反返体。',
@@ -140,6 +150,7 @@ export const GEAR_META: Record<string, GearMeta> = {
   },
   oath_sword: {
     slot: 'weapon',
+    weight: 3.0,
     tier: 4,
     role: '均衡 · 毕业',
     summary: '七印·誓约长剑：全属性高于制式长剑，格挡稳定、体力循环好，是最通用的毕业武器。',
@@ -153,6 +164,7 @@ export const GEAR_META: Record<string, GearMeta> = {
   },
   oath_riposte: {
     slot: 'weapon',
+    weight: 2.4,
     tier: 4,
     role: '极限操作 · 弹反',
     summary: '七印·瞬光刺剑：极快的轻击与夸张的弹反反击，但格挡容错低，需要稳定弹反或闪避。',
@@ -167,6 +179,7 @@ export const GEAR_META: Record<string, GearMeta> = {
   },
   oath_bulwark: {
     slot: 'weapon',
+    weight: 6.8,
     tier: 4,
     role: '轮椅 · 毕业',
     summary: '七印·不动壁垒：减伤、格挡、霸体和破防全部拉满，命中还大幅吸血，按 J/K 都能站撸通关。',
@@ -181,6 +194,7 @@ export const GEAR_META: Record<string, GearMeta> = {
   },
   oath_greatsword: {
     slot: 'weapon',
+    weight: 6.0,
     tier: 4,
     role: '极限爆发 · 高风险',
     summary: '七印·断律巨剑：全游戏最高单发伤害与破甲，慢刀命中即可融化敌人；但防守脆弱，适合熟练后追求速杀。',
@@ -194,6 +208,7 @@ export const GEAR_META: Record<string, GearMeta> = {
   },
   oath_spear: {
     slot: 'weapon',
+    weight: 4.6,
     tier: 4,
     role: '距离 · 毕业',
     summary: '七印·裁决长枪：远距离高穿刺与宽阔弹反窗口，用走位和枪距控制战场。',
@@ -207,6 +222,7 @@ export const GEAR_META: Record<string, GearMeta> = {
   },
   oath_axe: {
     slot: 'weapon',
+    weight: 3.6,
     tier: 4,
     role: '重击 · 毕业',
     summary: '七印·裂律战斧：超重斩击、破防与霸体压制，慢刀命中即可撕开重甲；防守代价很高。',
@@ -222,6 +238,7 @@ export const GEAR_META: Record<string, GearMeta> = {
   /* ---------------- armors ---------------- */
   unarmored: {
     slot: 'armor',
+    weight: 1.0,
     tier: 1,
     role: '高风险 · 裸甲',
     summary: '无甲：没有任何防护，头颈与胸腹很容易吃满伤害和流血，适合完全靠闪避/弹反的极限玩家。',
@@ -234,6 +251,7 @@ export const GEAR_META: Record<string, GearMeta> = {
   },
   gambeson: {
     slot: 'armor',
+    weight: 4.0,
     tier: 1,
     role: '均衡 · 入门',
     summary: '棉甲：均衡的入门护甲，躯干和四肢开始有斩/刺减伤，但仍会被斩击撕开。',
@@ -246,6 +264,7 @@ export const GEAR_META: Record<string, GearMeta> = {
   },
   mail: {
     slot: 'armor',
+    weight: 9.0,
     tier: 2,
     role: '稳健 · 中甲',
     summary: '锁甲：优秀的斩/刺防护，重甲之前的可靠选择；钝器仍能穿透。',
@@ -258,6 +277,7 @@ export const GEAR_META: Record<string, GearMeta> = {
   },
   duelist_garb: {
     slot: 'armor',
+    weight: 2.6,
     tier: 2,
     role: '操作 · 闪避',
     summary: '迅影轻装：牺牲头颈防护换取机动与闪避无敌帧，适合疾风连击、闪避反击流派。',
@@ -271,6 +291,7 @@ export const GEAR_META: Record<string, GearMeta> = {
   },
   plate: {
     slot: 'armor',
+    weight: 15.0,
     tier: 3,
     role: '轮椅 · 重装',
     summary: '板甲：全身大幅减免斩/刺并持续恢复生命，配合锤盾可以硬吃快慢刀；代价是更慢的移动与体力恢复。',
@@ -284,6 +305,7 @@ export const GEAR_META: Record<string, GearMeta> = {
   },
   oath_plate: {
     slot: 'armor',
+    weight: 18.0,
     tier: 4,
     role: '轮椅 · 毕业',
     summary: '七印·不动板甲：把硬抗做到极致的毕业重甲，固定减伤、额外生命、高额生命恢复与更低格挡消耗，几乎不需要操作。',
@@ -302,6 +324,7 @@ export function gearMeta(id: string, slot: GearSlot): GearMeta {
   return (
     GEAR_META[id] ?? {
       slot,
+      weight: slot === 'weapon' ? 3 : 4,
       tier: 1,
       role: '自定义装备',
       summary: '编辑器自定义装备。',

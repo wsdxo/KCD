@@ -18,6 +18,9 @@ export interface GameProgress {
     kitId: string;
     armorId: string;
   };
+  attributes: {
+    strength: number;
+  };
   gold: number;
   bandages: number;
   /** Weapon-family mastery XP keyed by longsword / maceshield / spear / axe. */
@@ -41,9 +44,10 @@ export interface GameProgress {
   };
 }
 
-export const SAVE_VERSION = 2 as const;
-export const SAVE_STORAGE_KEY = 'kcd_webarpg_save_v2';
+export const SAVE_VERSION = 3 as const;
+export const SAVE_STORAGE_KEY = 'kcd_webarpg_save_v3';
 export const LEGACY_SAVE_STORAGE_KEY = 'kcd_webarpg_save_v1';
+export const LEGACY_SAVE_STORAGE_KEY_V2 = 'kcd_webarpg_save_v2';
 
 export interface SaveEnvelope {
   version: typeof SAVE_VERSION;
@@ -88,12 +92,21 @@ function numberRecord(value: unknown, min = 0): Record<string, number> {
 }
 
 function migrateV1ToV2(data: SaveRecord): SaveRecord {
-  return { ...data, version: SAVE_VERSION };
+  return { ...data, version: 2 };
+}
+
+function migrateV2ToV3(data: SaveRecord): SaveRecord {
+  return {
+    ...data,
+    version: 3,
+    attributes: isRecord(data.attributes) ? data.attributes : {},
+  };
 }
 
 /** Ordered migration chain. Each entry upgrades a record from key version to key + 1. */
 const MIGRATIONS: Record<number, Migration> = {
   1: migrateV1ToV2,
+  2: migrateV2ToV3,
 };
 
 function extractVersioned(raw: unknown): { version: number; data: SaveRecord } | null {
@@ -113,6 +126,7 @@ function normalizeProgress(source: SaveRecord): GameProgress {
   const base = defaultProgress();
   const flags = isRecord(source.flags) ? source.flags : {};
   const player = isRecord(source.player) ? source.player : {};
+  const attributes = isRecord(source.attributes) ? source.attributes : {};
   const lore = isRecord(source.lore) ? source.lore : {};
   const stats = isRecord(source.stats) ? source.stats : {};
   const questStage = Math.min(4, nonNegativeInt(source.questStage, base.questStage));
@@ -134,6 +148,9 @@ function normalizeProgress(source: SaveRecord): GameProgress {
       facing: finiteNumber(player.facing, base.player.facing),
       kitId: nonEmptyString(player.kitId, base.player.kitId),
       armorId: nonEmptyString(player.armorId, base.player.armorId),
+    },
+    attributes: {
+      strength: Math.min(30, finiteNumber(attributes.strength, base.attributes.strength, 1)),
     },
     gold: nonNegativeInt(source.gold, base.gold),
     bandages: nonNegativeInt(source.bandages, base.bandages),
@@ -204,6 +221,9 @@ export function defaultProgress(): GameProgress {
       kitId: 'longsword',
       armorId: 'gambeson',
     },
+    attributes: {
+      strength: 10,
+    },
     gold: 0,
     bandages: 2,
     mastery: {},
@@ -230,7 +250,9 @@ export class SaveStore {
     try {
       const current = localStorage.getItem(SAVE_STORAGE_KEY);
       if (current) return parseSave(current);
-      const legacy = localStorage.getItem(LEGACY_SAVE_STORAGE_KEY);
+      const legacy =
+        localStorage.getItem(LEGACY_SAVE_STORAGE_KEY_V2) ??
+        localStorage.getItem(LEGACY_SAVE_STORAGE_KEY);
       const migrated = parseSave(legacy);
       if (!migrated) return null;
       try {
@@ -256,6 +278,7 @@ export class SaveStore {
     try {
       localStorage.removeItem(SAVE_STORAGE_KEY);
       localStorage.removeItem(LEGACY_SAVE_STORAGE_KEY);
+      localStorage.removeItem(LEGACY_SAVE_STORAGE_KEY_V2);
     } catch {
       /* ignore */
     }

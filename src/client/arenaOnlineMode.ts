@@ -27,6 +27,7 @@ import {
 } from './arenaOnlineUI.ts';
 import { handleCombatEvent, pickIncomingThreat, type FeedbackCtx } from './combatFeedback.ts';
 import { toThreatInfo } from './combatSession.ts';
+import { ProjectileView } from './projectileView.ts';
 
 const PRESS_KEYS: readonly PressKind[] = ['light', 'heavy', 'guardBreak', 'feint', 'dodge'];
 
@@ -69,9 +70,11 @@ export class ArenaOnlineMode {
   private pendingStance: Lane = 'top';
   private lastBannerAt = 0;
   private readonly models = new Map<string, KnightModel>();
+  private readonly projectileView: ProjectileView;
 
   constructor(private readonly deps: ArenaOnlineDeps) {
     const { ui, audio } = deps;
+    this.projectileView = new ProjectileView(deps.stage.scene);
     this.transport = new OnlineTransport({
       getMode: deps.getMode,
       setHubStatus: (text) => ui.setHubStatus(text),
@@ -180,6 +183,7 @@ export class ArenaOnlineMode {
     const m2 = this.models.get('p2') ?? fallback.p2;
     if (disp1 && m1) m1.updateCombat(disp1, sim, stage.zero, dt, time);
     if (disp2 && m2) m2.updateCombat(disp2, sim, stage.zero, dt, time);
+    this.projectileView.sync(sim.state.projectiles);
     arena.update(time, dt);
     fx.update(dt);
     const desired =
@@ -198,7 +202,7 @@ export class ArenaOnlineMode {
           blockingNow: canAct && combatInput.stance === incoming.lane,
         });
         ui.setWorldThreatMarker(
-          new THREE.Vector3(opp.pos.x, 2.65, opp.pos.z),
+          new THREE.Vector3(opp.pos.x, 2.65 + opp.y, opp.pos.z),
           stage.camera,
           { lane: incoming.lane, ticks: incoming.ticks, category: incoming.category },
         );

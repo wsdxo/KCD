@@ -36,6 +36,7 @@ export interface EncounterSimInput {
   wave: WaveSpec;
   carry: EncounterCarry | null;
   progress: Pick<ProgressionState, 'mastery' | 'perks' | 'armorDurability'>;
+  strength?: number;
   content: EncounterContent;
   resolvedKit: string;
   resolvedArmor: string;
@@ -177,6 +178,7 @@ export function buildEncounterSim(input: EncounterSimInput): EncounterSimBuild {
         team: 0,
         kitId: p1Kit,
         armorId: p1Armor,
+        strength: input.strength,
         extraMods: p1Extra,
         exactResources: exactP1,
         pos: { x: 0, z: 4.0 },

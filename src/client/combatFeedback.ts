@@ -96,12 +96,14 @@ const STUN_LABEL: Record<string, string> = {
   stagger: '失衡',
   guardBroken: '破防',
   parried: '被弹反',
+  landed: '落地硬直',
 };
 
 export function combatantStatus(c: CombatantState, sim: CombatSim, isLocal = false): string {
   if (!c.alive) return '倒下';
   const tick = sim.state.tick;
   const parts: string[] = [];
+  if (c.airborne) parts.push('击飞');
   if (c.stun) {
     const left = Math.max(0, c.stun.untilTick - tick);
     parts.push(`${STUN_LABEL[c.stun.kind] ?? c.stun.kind} ${left}t`);
@@ -163,7 +165,7 @@ export function enemyCardInfo(
 }
 
 export function chestPos(c: CombatantState, center: THREE.Vector3, y = 1.25): THREE.Vector3 {
-  return new THREE.Vector3(center.x + c.pos.x, center.y + y, center.z + c.pos.z);
+  return new THREE.Vector3(center.x + c.pos.x, center.y + y + c.y, center.z + c.pos.z);
 }
 
 export function headPos(c: CombatantState, center: THREE.Vector3): THREE.Vector3 {
@@ -296,6 +298,46 @@ export function handleCombatEvent(ev: SimEvent, ctx: FeedbackCtx): void {
         models.get(actor.id)?.hitFlash(1.2);
         ui.floatText(headPos(actor, center), camera, '倒下', 'block');
       }
+      break;
+    }
+    case 'body.launched': {
+      if (actor) {
+        ui.floatText(chestPos(actor, center, 1.7), camera, '击飞！', 'heavy');
+      }
+      ctx.shake?.(0.18);
+      break;
+    }
+    case 'body.landed': {
+      const point = new THREE.Vector3(center.x + ev.x, center.y + 0.25, center.z + ev.z);
+      fx.hit(point, false);
+      ui.floatText(
+        new THREE.Vector3(point.x, point.y + 1.05, point.z),
+        camera,
+        '落地',
+        'block',
+      );
+      audio.play('heavyHit', 0.55);
+      ctx.shake?.(0.14);
+      break;
+    }
+    case 'prop.damaged': {
+      const p = new THREE.Vector3(center.x + ev.x, center.y + 0.95, center.z + ev.z);
+      fx.hit(p, ev.damage >= 30);
+      ui.floatText(
+        new THREE.Vector3(p.x, p.y + 0.9, p.z),
+        camera,
+        `${ev.damage}`,
+        ev.damage >= 30 ? 'heavy' : '',
+      );
+      audio.play('hit', 0.72);
+      break;
+    }
+    case 'prop.destroyed': {
+      const p = new THREE.Vector3(center.x + ev.x, center.y + 0.95, center.z + ev.z);
+      fx.propBurst(new THREE.Vector3(center.x + ev.x, 0.75, center.z + ev.z), ev.kind, ev.visualSeed);
+      ui.floatText(new THREE.Vector3(p.x, p.y + 1.1, p.z), camera, '破坏！', 'parry');
+      audio.play('guardbreak', 0.7);
+      ctx.shake?.(0.18);
       break;
     }
     case 'round.over':

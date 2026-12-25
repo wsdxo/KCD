@@ -75,8 +75,8 @@ npm run serve
 ### 验证命令
 
 ```powershell
-npm run check   # 一次执行 typecheck + 90 项测试 + 构建
-npm test        # 90 项单元测试：战斗 20 + AI 4 + 输入 3 + 装备/养成 9 + PVE 快慢刀/成长 4 + 谜题/世界观 8 + 七律新机关 5 + 世界节律 4 + 成长/巡逻 3 + 架构约束 4 + 存档迁移 5 + 在线协议/房间 4 + PVE 结算 7 + 遭遇构建/词缀/轮换 8 + 经济/补给 2
+npm run check   # 一次执行 typecheck + 130 项测试 + 构建
+npm test        # 130 项单元测试：战斗 20 + AI 4 + 输入 3 + 装备/养成 9 + PVE 快慢刀/成长 4 + 谜题/世界观 8 + 七律新机关 5 + 世界节律 4 + 成长/巡逻 3 + 架构约束 4 + 存档迁移 6 + 在线协议/房间 4 + PVE 结算 7 + 遭遇构建/词缀/轮换 8 + 经济/补给 2 + 物理击飞 5 + 物理核心 15 + 属性/负重 5 + 可破坏物 4 + 投射物 6 + 视觉物理 4
 npm run smoke   # 自动校验模板生成，并用无头 Chrome 走真实 UI/战斗/在线/结算/补给流程
 npm run typecheck
 npm run build
@@ -318,8 +318,8 @@ src/
 server/
   server.ts                  在线决斗 WS 服务器 + 静态托管
   dev.ts                     一条命令同时启动 WS 服务器 + Vite 开发服务
-tests/                       战斗 20 + AI 4 + 输入映射 3 + 装备/养成 9 + PVE 快慢刀/成长 4 + 谜题/世界观 8 + 七律新机关 5 + 世界节律 4 + 成长/巡逻 3 + 架构约束 4 + 存档 5 + 在线协议/房间 4 + PVE 结算 7 + 遭遇构建/词缀/轮换 8 + 经济/补给 2 = 90 项测试
-docs/                        规划、Demo 完成清单（DemoCompletionPlan.md）、战斗规范、工程与代码规范、世界观设计、截图
+tests/                       战斗 20 + AI 4 + 输入映射 3 + 装备/养成 9 + PVE 快慢刀/成长 4 + 谜题/世界观 8 + 七律新机关 5 + 世界节律 4 + 成长/巡逻 3 + 架构约束 4 + 存档 6 + 在线协议/房间 4 + PVE 结算 7 + 遭遇构建/词缀/轮换 8 + 经济/补给 2 + 物理击飞 5 + 物理核心 15 + 属性/负重 5 + 可破坏物 4 + 投射物 6 + 视觉物理 4 = 130 项测试
+docs/                        规划、Demo 完成清单、战斗规范、物理引擎架构规范（PhysicsEngineSpec.md / PhysicsReferences.md）、工程与代码规范、世界观设计、截图
 scripts/build-html.mjs       从 template.html 生成 index.html
 scripts/smoke.mjs            无头 Chrome 真流程冒烟（npm run smoke）
 scripts/launch.mjs           一键启动/停止、依赖检查、端口选择与自动开浏览器
@@ -358,4 +358,7 @@ editor.html                  编辑器入口
 - [Web ARPG 规划文档](docs/WebARPG_Plan.md)
 - [Demo v1.0 完成清单](docs/DemoCompletionPlan.md)
 - [战斗规范 CombatSpec](docs/CombatSpec.md)
+- [物理引擎架构规范 PhysicsEngineSpec](docs/PhysicsEngineSpec.md)（v1.1 基线；PvP `finisher` 与 P0–P2 刚体核心已落地，其余阶段逐步实现）
+- [物理参考资料与阅读地图 PhysicsReferences](docs/PhysicsReferences.md)
+- [物理引擎实现文档](docs/physics/00-overview.md)（P0–P2 数学、宽相/窄相与刚体求解核心已落地）
 - [世界观与 CS 知识玩法 WorldLore_CS](docs/WorldLore_CS.md)

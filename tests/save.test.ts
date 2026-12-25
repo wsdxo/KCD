@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   LEGACY_SAVE_STORAGE_KEY,
+  LEGACY_SAVE_STORAGE_KEY_V2,
   SAVE_STORAGE_KEY,
   SAVE_VERSION,
   SaveStore,
@@ -10,7 +11,7 @@ import {
   serializeSave,
 } from '../src/client/save.ts';
 
-test('save: legacy v1 progress migrates to v2 envelope data', () => {
+test('save: legacy v1 progress migrates to current envelope data', () => {
   const legacy = {
     version: 1,
     questStage: 3,
@@ -45,7 +46,7 @@ test('save: legacy v1 progress migrates to v2 envelope data', () => {
   assert.equal(migrated.stats.playTime, 123.4);
 });
 
-test('save: v2 envelope round-trips through serializeSave and parseSave', () => {
+test('save: current envelope round-trips through serializeSave and parseSave', () => {
   const progress = defaultProgress();
   progress.gold = 88;
   progress.flags.campCleared = true;
@@ -58,6 +59,26 @@ test('save: v2 envelope round-trips through serializeSave and parseSave', () => 
 
   const parsed = parseSave(raw);
   assert.deepEqual(parsed, progress);
+});
+
+test('save: v2 envelope migrates to attributes.strength default 10', () => {
+  const v2 = {
+    version: 2,
+    data: {
+      version: 2,
+      questStage: 1,
+      flags: { campCleared: true },
+      player: { x: 3, z: 4, facing: 0.5, kitId: 'axe', armorId: 'mail' },
+      gold: 42,
+      bandages: 3,
+    },
+  };
+  const migrated = parseSave(JSON.stringify(v2));
+  assert.ok(migrated);
+  assert.equal(migrated.version, SAVE_VERSION);
+  assert.equal(migrated.attributes.strength, 10);
+  assert.equal(migrated.gold, 42);
+  assert.equal(migrated.player.kitId, 'axe');
 });
 
 test('save: invalid or unsupported payloads are rejected', () => {
@@ -106,7 +127,7 @@ test('save: malformed fields are clamped and defaulted', () => {
   assert.equal(parsed.stats.playTime, 0);
 });
 
-test('save: SaveStore reads legacy key, writes v2 key, and reset clears both', () => {
+test('save: SaveStore reads legacy key, writes current key, and reset clears all', () => {
   const storage = new Map<string, string>();
   const fakeStorage = {
     getItem: (key: string) => storage.get(key) ?? null,
@@ -137,6 +158,7 @@ test('save: SaveStore reads legacy key, writes v2 key, and reset clears both', (
     store.reset();
     assert.equal(storage.has(SAVE_STORAGE_KEY), false);
     assert.equal(storage.has(LEGACY_SAVE_STORAGE_KEY), false);
+    assert.equal(storage.has(LEGACY_SAVE_STORAGE_KEY_V2), false);
   } finally {
     (globalThis as { localStorage?: unknown }).localStorage = previous;
   }

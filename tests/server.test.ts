@@ -119,6 +119,19 @@ test('protocol: client and server parsers reject malformed frames', () => {
   assert.ok(hello && hello.t === 'hello');
   assert.equal(hello.name, '甲');
   assert.equal(hello.kit, 'spear');
+
+  const launchEvents = parseServerMessage(
+    JSON.stringify({
+      t: 'events',
+      tick: 11,
+      events: [
+        { type: 'body.launched', tick: 11, actor: 'p2', source: 'p1', vx: 1.7, vy: 3, vz: 0 },
+        { type: 'body.landed', tick: 47, actor: 'p2', impactSpeed: 2.8, x: 1.9, z: 0 },
+      ],
+    }),
+  );
+  assert.ok(launchEvents && launchEvents.t === 'events');
+  assert.equal(launchEvents.events.length, 2);
 });
 
 test('server: quick match connects two players, relays input, and handles forfeit', async () => {
@@ -215,6 +228,8 @@ test('server: online duel honors selected kits for both fighters', async () => {
     const p2 = snapshot.snap.combatants.find((c) => c.id === 'p2');
     assert.equal(p1?.kitId, 'spear');
     assert.equal(p2?.kitId, 'axe');
+    assert.equal(typeof p1?.y, 'number');
+    assert.equal(typeof p1?.airborne, 'boolean');
   } finally {
     a.close();
     b.close();

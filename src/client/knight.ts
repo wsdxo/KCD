@@ -702,6 +702,20 @@ export class KnightModel {
       }
     }
 
+    if (c.airborne) {
+      t.bodyRotX = -0.28;
+      t.torsoX = -0.22;
+      t.armLX = -1.05;
+      t.armRX = -0.85;
+      t.armLZ = -0.35;
+      t.foreLX = -0.35;
+      t.legLX = -0.38;
+      t.legRX = 0.28;
+      t.shinLX = 0.5;
+      t.shinRX = 0.3;
+      t.wpY = 0.18;
+    }
+
     if (!c.alive) {
       t.bodyRotX = -1.42;
       t.bodyY = 0.2;
@@ -733,7 +747,7 @@ export class KnightModel {
     const fz = center.z + c.pos.z;
     this.root.position.x = fx;
     this.root.position.z = fz;
-    this.root.position.y = center.y;
+    this.root.position.y = center.y + c.y;
     this.root.rotation.y = c.facing;
     this.updatePose(c, sim, dt, time);
   }

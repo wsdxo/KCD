@@ -1,4 +1,4 @@
-import type { PerspectiveCamera } from 'three';
+import type { PerspectiveCamera, Scene } from 'three';
 import type { PoiDef, PoiKind, WorldLayoutDef } from '../data/world.ts';
 import type { Sfx } from './audio.ts';
 import type { CombatFX } from './effects.ts';
@@ -16,6 +16,7 @@ export interface WorldEncounterHost {
   audio: Sfx;
   postfx: PostFX;
   camera: PerspectiveCamera;
+  scene: Scene;
   progress: GameProgress;
   save: () => void;
   content: RuntimeContent;

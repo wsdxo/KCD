@@ -37,6 +37,24 @@ import type {
   WeaponKitDef,
 } from '../data/combatTypes.ts';
 import { combineGearMods, type ResolvedGearMods } from './gearMods.ts';
+import { COMBAT_DT, launchProfileFor, stepAirBody, type LaunchProfile } from './combatPhysics.ts';
+import {
+  deriveCombatAttributes,
+  launchMassScale,
+  launchPowerScale,
+  type DerivedCombatAttributes,
+} from './attributes.ts';
+import { gearMeta } from '../data/gear.ts';
+import type { DestructibleSpec, DestructibleState } from '../data/destructibles.ts';
+import {
+  applyPropImpulse,
+  chainImpulseTargets,
+  copyLoot,
+  createDestructibleStates,
+} from './destructibles.ts';
+import { ProjectileSystem, type ProjectileTarget } from './projectiles.ts';
+import { PhysicsWorld } from './physics3d/world.ts';
+import { CapsuleController } from './physics3d/controller.ts';
 
 export interface CombatContent {
   kits: Record<string, WeaponKitDef>;
@@ -47,6 +65,7 @@ export interface CombatSimOptions {
   ruleset: RulesetDef;
   content: CombatContent;
   fighters: FighterConfig[];
+  props?: readonly DestructibleSpec[];
 }
 
 export function actionTotalTicks(action: ActionDef): number {
@@ -77,6 +96,7 @@ const STUN_PRIORITY: Record<StunKind, number> = {
   feint: 1,
   parryWhiff: 2,
   hit: 2,
+  landed: 2,
   stagger: 2,
   guardBroken: 3,
   parried: 3,
@@ -97,6 +117,8 @@ interface HitRequest {
   damageType?: DamageType;
   region?: HitRegion;
   dir: Vec2;
+  /** True when this hit came from a chain continuation (e.g. light → heavy finisher). */
+  chained: boolean;
   clash: boolean;
 }
 
@@ -133,6 +155,14 @@ interface BufferedWithSource extends BufferedInputState {
   index: number;
 }
 
+interface PropHitRequest {
+  prop: DestructibleState;
+  attacker: CombatantState;
+  abilityId: string;
+  action: ActionDef;
+  impulse: number;
+}
+
 function emptyStats(): CombatStats {
   return {
     hits: 0,
@@ -154,6 +184,15 @@ export class CombatSim {
   lastEvents: SimEvent[] = [];
   private readonly modsCache = new Map<string, ResolvedGearMods>();
   private readonly combatantMods = new Map<string, ResolvedGearMods>();
+  private readonly attributesById = new Map<string, DerivedCombatAttributes>();
+  private propHits: PropHitRequest[] = [];
+  private readonly projectiles = new ProjectileSystem(32);
+  private obstacleWorld: PhysicsWorld | null = null;
+  private capsuleController: CapsuleController | null = null;
+  private readonly obstacleBodyByProp = new Map<string, number>();
+  private capsuleCenterY = 0.9;
+  private readonly slideVelocities = new Map<string, Vec2>();
+  private static readonly GROUND_SLIDE_DECAY = 0.82;
 
   constructor(options: CombatSimOptions) {
     this.ruleset = options.ruleset;
@@ -173,6 +212,15 @@ export class CombatSim {
         ? combineGearMods({ mods: baseMods }, { mods: f.extraMods })
         : baseMods;
       this.combatantMods.set(f.id, mods);
+      this.attributesById.set(
+        f.id,
+        deriveCombatAttributes(
+          gearMeta(f.kitId, 'weapon').weight,
+          gearMeta(f.armorId, 'armor').weight,
+          f.strength,
+          mods.moveSpeedMul,
+        ),
+      );
       const hpBonus = f.exactResources ? 0 : mods.maxHpBonus;
       const staminaBonus = f.exactResources ? 0 : mods.maxStaminaBonus;
       const maxHp = (f.maxHp ?? this.ruleset.maxHp) + hpBonus;
@@ -191,6 +239,12 @@ export class CombatSim {
         kitId: f.kitId,
         armorId: f.armorId,
         pos,
+        y: 0,
+        vy: 0,
+        airVx: 0,
+        airVz: 0,
+        airborne: false,
+        launchImmunityUntilTick: -1,
         facing: f.facing ?? 0,
         stance: 'top',
         hp,
@@ -212,10 +266,40 @@ export class CombatSim {
     this.state = {
       tick: 0,
       combatants,
+      props: createDestructibleStates(options.props ?? []),
+      projectiles: [],
       roundOver: false,
       winnerTeam: null,
       draw: false,
     };
+    if (this.state.props.length > 0) {
+      const world = new PhysicsWorld({
+        enableSleep: false,
+        gravity: { x: 0, y: 0, z: 0 },
+        maxBodies: Math.max(16, this.state.props.length + 4),
+      });
+      for (const prop of this.state.props) {
+        const height = prop.radius * 1.8;
+        const bodyId = world.createBody({
+          type: 'static',
+          shape: {
+            kind: 'box',
+            halfExtents: { x: prop.radius * 0.9, y: height * 0.5, z: prop.radius * 0.9 },
+          },
+          position: { x: prop.pos.x, y: height * 0.5, z: prop.pos.z },
+          friction: 0.8,
+        });
+        this.obstacleBodyByProp.set(prop.id, bodyId);
+      }
+      const halfHeight = Math.max(0.2, 0.9 - this.ruleset.bodyRadius);
+      this.capsuleCenterY = this.ruleset.bodyRadius + halfHeight;
+      this.obstacleWorld = world;
+      this.capsuleController = new CapsuleController(
+        world,
+        this.ruleset.bodyRadius,
+        halfHeight,
+      );
+    }
 
     // Default facing: face nearest opponent unless explicitly provided.
     options.fighters.forEach((f, i) => {
@@ -228,6 +312,10 @@ export class CombatSim {
 
   getCombatant(id: string): CombatantState | undefined {
     return this.state.combatants.find((c) => c.id === id);
+  }
+
+  getAttributes(id: string): DerivedCombatAttributes | undefined {
+    return this.attributesById.get(id);
   }
 
   /** Detection window (ticks) at which this combatant's RMB/K becomes a parry. */
@@ -261,6 +349,7 @@ export class CombatSim {
     this.checkRoundOver(tick, events);
     if (this.state.roundOver) {
       this.state.tick = tick + 1;
+      this.state.projectiles = [];
       this.lastEvents = events;
       return events;
     }
@@ -284,7 +373,27 @@ export class CombatSim {
       this.processInput(c, inputs[c.id] ?? NEUTRAL_INPUT, tick, events);
     }
 
-    // 3) Movement (snapshot positions keep warp/dodge order-independent).
+    // 3) Airborne ballistics first, then grounded movement.
+    // Snapshot positions keep warp/dodge order-independent.
+    for (const c of this.state.combatants) {
+      if (!c.alive || !c.airborne) continue;
+      this.stepAirborne(c, tick, events);
+    }
+    for (const c of this.state.combatants) {
+      if (!c.alive || c.airborne) continue;
+      const v = this.slideVelocities.get(c.id);
+      if (!v) continue;
+      const expected = Math.sqrt(v.x * v.x + v.z * v.z) / 60;
+      const moved = this.moveWithObstacles(c, v.x / 60, v.z / 60);
+      if (expected > 1e-9 && moved < expected * 0.5) {
+        v.x *= 0.4;
+        v.z *= 0.4;
+      }
+      const decay = CombatSim.GROUND_SLIDE_DECAY;
+      v.x *= decay;
+      v.z *= decay;
+      if (v.x * v.x + v.z * v.z < 0.01) this.slideVelocities.delete(c.id);
+    }
     const positionsBefore = new Map<string, Vec2>();
     for (const c of this.state.combatants) positionsBefore.set(c.id, copyVec2(c.pos));
     for (const c of this.state.combatants) {
@@ -307,6 +416,8 @@ export class CombatSim {
 
     // 4) Evaluate all hits from this tick's snapshot, then apply simultaneously.
     const requests = this.buildHitRequests(tick);
+    const projectileRequests = this.stepProjectiles(tick, events);
+    if (projectileRequests.length > 0) requests.push(...projectileRequests);
     if (requests.length > 0) {
       for (let i = 0; i < requests.length; i++) {
         for (let j = i + 1; j < requests.length; j++) {
@@ -329,9 +440,11 @@ export class CombatSim {
       }
       this.resolveBodyAndArena();
     }
+    this.applyPropHits(tick, events);
 
     this.processDeaths(tick, events);
     this.checkRoundOver(tick, events);
+    this.syncProjectileSnapshot();
     this.state.tick = tick + 1;
     this.lastEvents = events;
     return events;
@@ -399,6 +512,10 @@ export class CombatSim {
 
   private processInput(c: CombatantState, input: InputCommand, tick: number, events: SimEvent[]): void {
     c.stance = input.stance;
+    if (c.airborne) {
+      c.buffer = [];
+      return;
+    }
 
     const fresh: BufferedInputState[] = [];
     const pushFresh = (kind: BufferedKind) => {
@@ -635,7 +752,7 @@ export class CombatSim {
   }
 
   private canDodgeNow(c: CombatantState, tick: number): boolean {
-    if (c.stun || tick < c.exhaustedUntilTick) return false;
+    if (c.airborne || c.stun || tick < c.exhaustedUntilTick) return false;
     const rt = c.currentAction;
     if (!rt) return true;
     if (rt.category !== 'attack') return false;
@@ -645,13 +762,15 @@ export class CombatSim {
   }
 
   private canParryNow(c: CombatantState, tick: number): boolean {
-    if (c.stun || tick < c.exhaustedUntilTick) return false;
+    if (c.airborne || c.stun || tick < c.exhaustedUntilTick) return false;
     if (!c.currentAction) return true;
     return this.canGuard(c, tick);
   }
 
   private canGuard(c: CombatantState, tick: number): boolean {
-    if (!c.alive || c.stun || tick < c.exhaustedUntilTick || c.stamina <= 0) return false;
+    if (!c.alive || c.airborne || c.stun || tick < c.exhaustedUntilTick || c.stamina <= 0) {
+      return false;
+    }
     const rt = c.currentAction;
     if (!rt) return true;
     if (rt.category !== 'attack') return false;
@@ -691,12 +810,33 @@ export class CombatSim {
   // Movement & geometry
   // ---------------------------------------------------------------------------
 
+  private stepAirborne(c: CombatantState, tick: number, events: SimEvent[]): void {
+    const limit = this.ruleset.arenaRadius - this.ruleset.bodyRadius;
+    const result = stepAirBody(c, COMBAT_DT, limit);
+    if (!result.landed) return;
+    c.airborne = false;
+    const mode = this.ruleset.pvpLaunch ?? 'off';
+    const recoveryTicks = mode === 'full' ? 10 : 8;
+    const immunityTicks = mode === 'full' ? 30 : 24;
+    c.launchImmunityUntilTick = Math.max(c.launchImmunityUntilTick, tick + immunityTicks);
+    if (c.alive) this.setStun(c, 'landed', recoveryTicks, tick);
+    events.push({
+      type: 'body.landed',
+      tick,
+      actor: c.id,
+      impactSpeed: result.impactSpeed,
+      x: c.pos.x,
+      z: c.pos.z,
+    });
+  }
+
   private advanceMovement(
     c: CombatantState,
     input: InputCommand,
     tick: number,
     positionsBefore: Map<string, Vec2>,
   ): void {
+    if (c.airborne) return;
     const rt = c.currentAction;
 
     if (rt) {
@@ -707,8 +847,9 @@ export class CombatSim {
           const age = tick - rt.startTick;
           const progress = clamp((age + 1) / dodge.moveTicks, 0, 1);
           const dist = dodge.distance * easeOutQuad(progress);
-          c.pos.x = rt.dodgeOrigin.x + rt.dodgeDir.x * dist;
-          c.pos.z = rt.dodgeOrigin.z + rt.dodgeDir.z * dist;
+          const targetX = rt.dodgeOrigin.x + rt.dodgeDir.x * dist;
+          const targetZ = rt.dodgeOrigin.z + rt.dodgeDir.z * dist;
+          this.moveWithObstacles(c, targetX - c.pos.x, targetZ - c.pos.z);
         }
         return;
       }
@@ -733,9 +874,8 @@ export class CombatSim {
               const maxStep = Math.max(0, dist - minGap);
               const step = Math.min(allowance, maxStep);
               if (step > 0) {
-                c.pos.x += (dx / dist) * step;
-                c.pos.z += (dz / dist) * step;
-                rt.warpMoved += step;
+                const moved = this.moveWithObstacles(c, (dx / dist) * step, (dz / dist) * step);
+                rt.warpMoved += moved;
               }
             }
           }
@@ -749,9 +889,26 @@ export class CombatSim {
     let mv = input.move;
     const len = Math.hypot(mv.x, mv.z);
     if (len > 1) mv = { x: mv.x / len, z: mv.z / len };
-    const step = (this.ruleset.moveSpeed * speedFactor * this.getMods(c).moveSpeedMul) / 60;
-    c.pos.x += mv.x * step;
-    c.pos.z += mv.z * step;
+    const mobility = this.attributesById.get(c.id)?.mobility ?? this.getMods(c).moveSpeedMul;
+    const step = (this.ruleset.moveSpeed * speedFactor * mobility) / 60;
+    this.moveWithObstacles(c, mv.x * step, mv.z * step);
+  }
+
+  private moveWithObstacles(c: CombatantState, dx: number, dz: number): number {
+    if (!this.capsuleController || (dx === 0 && dz === 0)) {
+      c.pos.x += dx;
+      c.pos.z += dz;
+      return Math.sqrt(dx * dx + dz * dz);
+    }
+    const startX = c.pos.x;
+    const startZ = c.pos.z;
+    const result = this.capsuleController.move(
+      { x: c.pos.x, y: this.capsuleCenterY, z: c.pos.z },
+      { x: dx, y: 0, z: dz },
+    );
+    c.pos.x = result.position.x;
+    c.pos.z = result.position.z;
+    return Math.sqrt((c.pos.x - startX) ** 2 + (c.pos.z - startZ) ** 2);
   }
 
   private resolveBodyAndArena(): void {
@@ -800,6 +957,7 @@ export class CombatSim {
 
   private buildHitRequests(tick: number): HitRequest[] {
     const requests: HitRequest[] = [];
+    this.propHits = [];
     for (const attacker of this.state.combatants) {
       if (!attacker.alive) continue;
       const rt = attacker.currentAction;
@@ -820,6 +978,10 @@ export class CombatSim {
         action.hitTicks[rt.hitTicksResolved]! <= effectiveAge
       ) {
         rt.hitTicksResolved += 1;
+        if (rt.category === 'attack' && action.tags.includes('Weapon.Crossbow')) {
+          this.spawnCrossbowProjectile(attacker, rt, action, damageMul);
+          continue;
+        }
         for (const defender of this.state.combatants) {
           if (!defender.alive || defender.team === attacker.team) continue;
           if (!this.inHitShape(attacker, defender, action)) continue;
@@ -841,12 +1003,200 @@ export class CombatSim {
             damageType: action.damage?.type,
             region: action.damage?.region,
             dir: Math.hypot(dir.x, dir.z) > EPS ? dir : fallback,
+            chained: rt.skipTicks > 0,
             clash: false,
           });
+        }
+        if (action.hitShape) {
+          for (const prop of this.state.props) {
+            if (!prop.alive) continue;
+            if (
+              !inHitShape(
+                attacker.pos,
+                attacker.facing,
+                prop.pos,
+                prop.radius,
+                action.hitShape,
+              )
+            ) {
+              continue;
+            }
+            const baseImpulse =
+              (action.knockback ?? 0) + (action.guardBreak?.pushback ?? 0);
+            const attackFactor = this.attributesById.get(attacker.id)?.attackWeightFactor ?? 1;
+            const impulse = baseImpulse * 450 * attackFactor;
+            if (impulse > 0) {
+              this.propHits.push({
+                prop,
+                attacker,
+                abilityId: rt.abilityId,
+                action,
+                impulse,
+              });
+            }
+          }
         }
       }
     }
     return requests;
+  }
+
+  private spawnCrossbowProjectile(
+    attacker: CombatantState,
+    rt: ActionRuntimeState,
+    action: ActionDef,
+    damageMul: number,
+  ): void {
+    const fwd = forwardFromYaw(attacker.facing);
+    const offset = this.ruleset.bodyRadius + 0.2;
+    const attackFactor = this.attributesById.get(attacker.id)?.attackWeightFactor ?? 1;
+    const baseImpulse = (action.knockback ?? 0) + (action.guardBreak?.pushback ?? 0);
+    const heavy = action.tags.includes('Action.Heavy');
+    this.projectiles.spawn({
+      ownerId: attacker.id,
+      kind: 'bolt',
+      actionId: action.id,
+      abilityId: rt.abilityId,
+      pos: { x: attacker.pos.x + fwd.x * offset, z: attacker.pos.z + fwd.z * offset },
+      dir: fwd,
+      speed: heavy ? 54 : 48,
+      radius: 0.12,
+      impulse: Math.max(50, baseImpulse * 450 * attackFactor),
+      damageMul,
+      lane: rt.lane,
+    });
+  }
+
+  private stepProjectiles(tick: number, events: SimEvent[]): HitRequest[] {
+    if (this.projectiles.activeCount === 0) return [];
+    const targets: ProjectileTarget[] = [];
+    for (const c of this.state.combatants) {
+      if (c.alive) {
+        targets.push({ id: c.id, kind: 'combatant', pos: c.pos, radius: this.ruleset.bodyRadius, alive: true });
+      }
+    }
+    for (const prop of this.state.props) {
+      if (prop.alive) {
+        targets.push({ id: prop.id, kind: 'prop', pos: prop.pos, radius: prop.radius, alive: true });
+      }
+    }
+    const hits = this.projectiles.step(
+      COMBAT_DT,
+      targets,
+      this.ruleset.arenaRadius - 0.05,
+      (projectile, target) => {
+        if (target.kind !== 'combatant') return true;
+        const owner = this.getCombatant(projectile.ownerId);
+        const victim = this.getCombatant(target.id);
+        return !!owner && !!victim && victim.id !== owner.id && victim.team !== owner.team;
+      },
+    );
+    const requests: HitRequest[] = [];
+    for (const hit of hits) {
+      const p = hit.projectile;
+      if (hit.targetKind === 'prop') {
+        const prop = this.state.props.find((x) => x.id === hit.targetId);
+        if (prop) this.damageProp(prop, p.impulse, p.ownerId, tick, events, 0);
+        continue;
+      }
+      if (hit.targetKind !== 'combatant') continue;
+      const attacker = this.getCombatant(p.ownerId);
+      const defender = this.getCombatant(hit.targetId);
+      if (!attacker || !defender || !defender.alive) continue;
+      const action = this.getAction(attacker, p.abilityId);
+      const dir = normalizeVec2({ x: p.vx, z: p.vz });
+      requests.push({
+        attacker,
+        defender,
+        abilityId: p.abilityId,
+        actionId: action.id,
+        category: 'attack',
+        action,
+        lane: p.lane,
+        rawDamage: action.damage?.amount ?? 0,
+        damageMul: p.damageMul,
+        damageType: action.damage?.type,
+        region: action.damage?.region,
+        dir: Math.hypot(dir.x, dir.z) > EPS ? dir : forwardFromYaw(attacker.facing),
+        chained: false,
+        clash: false,
+      });
+    }
+    return requests;
+  }
+
+  private syncProjectileSnapshot(): void {
+    this.state.projectiles = this.projectiles.getActive().map((p) => ({
+      id: p.id,
+      ownerId: p.ownerId,
+      kind: p.kind,
+      actionId: p.actionId,
+      abilityId: p.abilityId,
+      pos: copyVec2(p.pos),
+      prevPos: copyVec2(p.prevPos),
+      vx: p.vx,
+      vz: p.vz,
+      radius: p.radius,
+      lane: p.lane,
+    }));
+  }
+
+  private applyPropHits(tick: number, events: SimEvent[]): void {
+    const hits = this.propHits;
+    this.propHits = [];
+    for (const hit of hits) {
+      if (!hit.prop.alive) continue;
+      this.damageProp(hit.prop, hit.impulse, hit.attacker.id, tick, events, 0);
+    }
+  }
+
+  private damageProp(
+    prop: DestructibleState,
+    impulse: number,
+    sourceId: string,
+    tick: number,
+    events: SimEvent[],
+    depth: number,
+  ): void {
+    if (!prop.alive) return;
+    const result = applyPropImpulse(prop, impulse);
+    if (result.damage <= 0) return;
+    events.push({
+      type: 'prop.damaged',
+      tick,
+      propId: prop.id,
+      source: sourceId,
+      damage: result.damage,
+      impulse,
+      hpAfter: result.hpAfter,
+      x: prop.pos.x,
+      z: prop.pos.z,
+    });
+    if (!result.destroyed) return;
+    this.removePropObstacle(prop.id);
+    events.push({
+      type: 'prop.destroyed',
+      tick,
+      propId: prop.id,
+      source: sourceId,
+      x: prop.pos.x,
+      z: prop.pos.z,
+      kind: prop.kind,
+      visualSeed: prop.visualSeed,
+      loot: copyLoot(prop.fixedLoot),
+    });
+    if (depth >= 2) return;
+    for (const target of chainImpulseTargets(prop, this.state.props, impulse)) {
+      const next = this.state.props.find((p) => p.id === target.propId);
+      if (next) this.damageProp(next, target.impulse, sourceId, tick, events, depth + 1);
+    }
+  }
+
+  private removePropObstacle(propId: string): void {
+    const bodyId = this.obstacleBodyByProp.get(propId);
+    if (bodyId == null || !this.obstacleWorld) return;
+    this.obstacleWorld.destroyBody(bodyId);
+    this.obstacleBodyByProp.delete(propId);
   }
 
   // ---------------------------------------------------------------------------
@@ -1015,8 +1365,49 @@ export class CombatSim {
     const d = req.defender;
     const action = req.action;
     const push = (c: CombatantState, dist: number) => {
-      c.pos.x += req.dir.x * dist;
-      c.pos.z += req.dir.z * dist;
+      if (!c.alive || c.airborne || dist <= 0) return;
+      const defenderAttrs = this.attributesById.get(c.id);
+      const invMass = defenderAttrs ? 1 / defenderAttrs.effectiveMass : 1 / 80;
+      const attackFactor = this.attributesById.get(a.id)?.attackWeightFactor ?? 1;
+      const speed = dist * 450 * attackFactor * invMass;
+      const current = this.slideVelocities.get(c.id) ?? { x: 0, z: 0 };
+      current.x += req.dir.x * speed;
+      current.z += req.dir.z * speed;
+      this.slideVelocities.set(c.id, current);
+    };
+
+    const beginLaunch = (c: CombatantState): LaunchProfile | null => {
+      if (!c.alive || c.hp <= 0 || c.airborne || tick < c.launchImmunityUntilTick) return null;
+      const mode = this.ruleset.pvpLaunch ?? 'off';
+      const defenderAttrs = this.attributesById.get(c.id);
+      const attackerAttrs = this.attributesById.get(req.attacker.id);
+      const scales =
+        defenderAttrs && attackerAttrs
+          ? { massScale: launchMassScale(defenderAttrs), powerScale: launchPowerScale(attackerAttrs) }
+          : {};
+      const profile = launchProfileFor(mode, action, outcome, req.chained, req.dir, scales);
+      if (!profile) return null;
+      c.currentAction = null;
+      c.buffer = [];
+      c.airborne = true;
+      this.slideVelocities.delete(c.id);
+      c.vy = profile.vy;
+      c.airVx = profile.vx;
+      c.airVz = profile.vz;
+      this.setStun(c, 'hit', Math.max(8, action.hitStunTicks), tick);
+      return profile;
+    };
+
+    const emitLaunch = (c: CombatantState, profile: LaunchProfile) => {
+      events.push({
+        type: 'body.launched',
+        tick,
+        actor: c.id,
+        source: a.id,
+        vx: profile.vx,
+        vy: profile.vy,
+        vz: profile.vz,
+      });
     };
 
     const pushResolvedEvent = (bleedApplied: boolean) => {
@@ -1051,7 +1442,8 @@ export class CombatSim {
       if (lifesteal > 0 && r.damage > 0 && a.hp > 0 && a.hp < a.maxHp) {
         a.hp = Math.min(a.maxHp, a.hp + Math.max(1, Math.round(r.damage * lifesteal)));
       }
-      push(d, r.pushback);
+      const launch = beginLaunch(d);
+      if (!launch && !d.airborne) push(d, r.pushback);
 
       if (outcome === 'guardBrokenHit') {
         d.stamina = 0;
@@ -1071,6 +1463,7 @@ export class CombatSim {
         bled = true;
       }
       pushResolvedEvent(bled);
+      if (launch) emitLaunch(d, launch);
       return;
     }
 
@@ -1116,9 +1509,11 @@ export class CombatSim {
     }
     d.currentAction = null;
     this.setStun(d, r.stunKind ?? 'stagger', r.stunTicks ?? gb.staggerTicks, tick);
-    push(d, r.pushback);
+    const launch = beginLaunch(d);
+    if (!launch && !d.airborne) push(d, r.pushback);
     if (outcome === 'guardBroken') a.stats.guardBreaks += 1;
     pushResolvedEvent(false);
+    if (launch) emitLaunch(d, launch);
   }
 
   private applyBleed(c: CombatantState, tick: number, sourceId: string): void {
@@ -1173,6 +1568,12 @@ export class CombatSim {
       c.stun = null;
       c.effects = [];
       c.buffer = [];
+      c.airborne = false;
+      c.y = 0;
+      c.vy = 0;
+      c.airVx = 0;
+      c.airVz = 0;
+      this.slideVelocities.delete(c.id);
       events.push({ type: 'death', tick, actor: c.id });
     }
   }

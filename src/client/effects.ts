@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import type { PropKind } from '../data/destructibles.ts';
+import { FragmentSystem, type FragmentState } from '../sim/visualPhysics.ts';
 
 interface Spark {
   mesh: THREE.Mesh;
@@ -30,6 +32,10 @@ export class CombatFX {
   private rings: RingFx[] = [];
   private sparkGeo = new THREE.OctahedronGeometry(0.055, 0);
   private ringGeo = new THREE.RingGeometry(0.82, 1, 36);
+  private readonly fragments = new FragmentSystem(192);
+  private readonly fragmentGeo = new THREE.BoxGeometry(1, 1, 1);
+  private readonly fragmentMat = new THREE.MeshStandardMaterial({ color: 0x8b6538, roughness: 0.9 });
+  private readonly fragmentMeshes = new Map<number, THREE.Mesh>();
 
   constructor(scene: THREE.Scene) {
     this.scene = scene;
@@ -129,7 +135,46 @@ export class CombatFX {
     this.spawnRing(pos, [1.4, 2.0, 3.4], 0.25, 1.2, 0.26);
   }
 
+  /** Event-seeded wood/iron/straw debris plus a ground dust ring. */
+  propBurst(pos: THREE.Vector3, kind: PropKind, seed: number): void {
+    const count = kind === 'barrel' ? 16 : kind === 'crate' ? 13 : 10;
+    const created = this.fragments.spawnBurst(
+      { x: pos.x, y: Math.max(0.45, pos.y), z: pos.z },
+      (seed ^ 0x9e3779b9) >>> 0,
+      { count, speed: 3.4, up: 2.7, spread: 0.65, halfSize: 0.14, life: 2.2 },
+    );
+    for (const f of created) this.ensureFragmentMesh(f);
+    this.spawnSparks(pos, [0.7, 0.56, 0.38], 10, 1.5, 0.7, 1.5);
+    this.spawnRing(pos, [0.8, 0.66, 0.46], 0.25, 1.7, 0.34);
+  }
+
+  private ensureFragmentMesh(f: FragmentState): void {
+    let mesh = this.fragmentMeshes.get(f.id);
+    if (!mesh) {
+      mesh = new THREE.Mesh(this.fragmentGeo, this.fragmentMat);
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+      this.fragmentMeshes.set(f.id, mesh);
+      this.scene.add(mesh);
+    }
+    mesh.visible = true;
+    mesh.scale.set(f.half.x * 2, f.half.y * 2, f.half.z * 2);
+    mesh.position.set(f.pos.x, f.pos.y, f.pos.z);
+    mesh.rotation.set(f.angle.x, f.angle.y, f.angle.z);
+  }
+
   update(dt: number): void {
+    this.fragments.step(dt);
+    const alive = new Set<number>();
+    for (const f of this.fragments.getActive()) {
+      alive.add(f.id);
+      this.ensureFragmentMesh(f);
+    }
+    for (const [id, mesh] of this.fragmentMeshes) {
+      if (alive.has(id)) continue;
+      this.scene.remove(mesh);
+      this.fragmentMeshes.delete(id);
+    }
     for (const s of this.sparks) {
       if (!s.active) continue;
       s.life -= dt;

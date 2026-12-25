@@ -163,7 +163,7 @@ export class WorldMode {
       raw: this.raw,
       audio: this.audio,
       postfx: this.postfx,
-      camera: this.camera,
+      camera: this.camera, scene: this.scene,
       progress: this.progress,
       save: this.save,
       content: this.content,

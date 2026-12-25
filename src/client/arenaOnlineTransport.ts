@@ -63,6 +63,7 @@ export class OnlineSnapshotBuffer {
         x: prev.pos.x + (curr.pos.x - prev.pos.x) * alpha,
         z: prev.pos.z + (curr.pos.z - prev.pos.z) * alpha,
       },
+      y: prev.y + (curr.y - prev.y) * alpha,
       facing: prev.facing + angleDelta(prev.facing, curr.facing) * alpha,
     };
   }

@@ -25,6 +25,7 @@ export const DUEL_RULESET: RulesetDef = {
   inputBufferTicks: 12,
   bodyRadius: 0.42,
   arenaRadius: 9,
+  pvpLaunch: 'finisher',
   bleed: { ...DUEL_BLEED },
 };
 
@@ -37,5 +38,6 @@ export const PVE_RULESET: RulesetDef = {
   maxStamina: 125,
   staminaRegenPerTick: 0.5,
   staminaRegenDelayTicks: 32,
+  pvpLaunch: 'full',
   bleed: { ...DUEL_BLEED, intervalTicks: 40, pulses: 3, maxStacks: 2 },
 };

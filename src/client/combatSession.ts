@@ -7,6 +7,7 @@ import type { CombatFX } from './effects.ts';
 import type { Sfx } from './audio.ts';
 import type { PostFX } from './postfx.ts';
 import type { KnightModel } from './knight.ts';
+import { ProjectileView } from './projectileView.ts';
 import {
   combatantStatus,
   enemyCardInfo,
@@ -30,6 +31,7 @@ export interface CombatSessionDeps {
   localId?: string;
   onShake?: (amount: number) => void;
   onEvents?: (events: SimEvent[], sim: CombatSim) => void;
+  scene?: THREE.Scene;
 }
 
 export interface CombatStepOptions {
@@ -91,6 +93,7 @@ export class CombatSession {
   private endTimer = -1;
   private result: 'win' | 'lose' | null = null;
   private resolved = false;
+  private readonly projectileView: ProjectileView | null;
 
   constructor(deps: CombatSessionDeps) {
     this.sim = deps.sim;
@@ -104,6 +107,7 @@ export class CombatSession {
     this.localId = deps.localId ?? 'p1';
     this.onShake = deps.onShake;
     this.onEvents = deps.onEvents;
+    this.projectileView = deps.scene ? new ProjectileView(deps.scene) : null;
   }
 
   addAI(id: string, ai: DuelAI): void {
@@ -166,6 +170,7 @@ export class CombatSession {
       const c = display?.get(id) ?? this.sim.getCombatant(id);
       if (c) model.updateCombat(c, this.sim, this.center, dt, time);
     }
+    this.projectileView?.sync(this.sim.state.projectiles);
   }
 
   updateThreat(

@@ -1,4 +1,5 @@
 import type { Vec2 } from '../core/vec2.ts';
+import type { DestructibleState, FixedLootEntry, PropKind } from './destructibles.ts';
 
 export type Lane = 'left' | 'top' | 'right';
 export type DamageType = 'slash' | 'pierce' | 'blunt';
@@ -199,6 +200,9 @@ export interface BleedDef {
   maxStacks: number;
 }
 
+/** Vertical launch policy for a ruleset. `finisher` is the PvP default. */
+export type LaunchMode = 'off' | 'finisher' | 'full';
+
 export interface RulesetDef {
   id: RulesetId;
   name: string;
@@ -215,6 +219,8 @@ export interface RulesetDef {
   inputBufferTicks: number;
   bodyRadius: number;
   arenaRadius: number;
+  /** Vertical launch mode; omitted/legacy values behave as `off`. */
+  pvpLaunch?: LaunchMode;
   bleed: BleedDef;
 }
 
@@ -223,6 +229,8 @@ export interface FighterConfig {
   team: number;
   kitId: WeaponKitId;
   armorId: ArmorProfileId;
+  /** Physical strength used for loadout mobility and effective mass (default 10). */
+  strength?: number;
   /** PVE perks / mastery bonuses merged on top of kit + armor mods. */
   extraMods?: GearMods;
   /** True when hp/stamina/maxHp/maxStamina are already final values (multi-wave carry-over). */
@@ -267,7 +275,8 @@ export type StunKind =
   | 'hit'
   | 'stagger'
   | 'guardBroken'
-  | 'parried';
+  | 'parried'
+  | 'landed';
 
 export interface StunState {
   kind: StunKind;
@@ -296,6 +305,17 @@ export interface CombatantState {
   kitId: WeaponKitId;
   armorId: ArmorProfileId;
   pos: Vec2;
+  /** Feet height above ground in metres. */
+  y: number;
+  /** Vertical speed while airborne (m/s). */
+  vy: number;
+  /** Horizontal launch velocity carried while airborne (m/s). */
+  airVx: number;
+  airVz: number;
+  /** True between a finisher launch and touchdown. */
+  airborne: boolean;
+  /** Next tick at which this fighter may be launched again. */
+  launchImmunityUntilTick: number;
   facing: number;
   stance: Lane;
   hp: number;
@@ -314,9 +334,25 @@ export interface CombatantState {
   stats: CombatStats;
 }
 
+export interface ProjectileSnapshot {
+  id: number;
+  ownerId: string;
+  kind: 'bolt' | 'thrown';
+  actionId: string;
+  abilityId: string;
+  pos: Vec2;
+  prevPos: Vec2;
+  vx: number;
+  vz: number;
+  radius: number;
+  lane: Lane;
+}
+
 export interface CombatSnapshot {
   tick: number;
   combatants: CombatantState[];
+  props: DestructibleState[];
+  projectiles: ProjectileSnapshot[];
   roundOver: boolean;
   winnerTeam: number | null;
   draw: boolean;
@@ -385,4 +421,43 @@ export type SimEvent =
       tick: number;
       winnerTeam: number | null;
       draw: boolean;
+    }
+  | {
+      type: 'body.launched';
+      tick: number;
+      actor: string;
+      source: string;
+      vx: number;
+      vy: number;
+      vz: number;
+    }
+  | {
+      type: 'body.landed';
+      tick: number;
+      actor: string;
+      impactSpeed: number;
+      x: number;
+      z: number;
+    }
+  | {
+      type: 'prop.damaged';
+      tick: number;
+      propId: string;
+      source: string;
+      damage: number;
+      impulse: number;
+      hpAfter: number;
+      x: number;
+      z: number;
+    }
+  | {
+      type: 'prop.destroyed';
+      tick: number;
+      propId: string;
+      source: string;
+      x: number;
+      z: number;
+      kind: PropKind;
+      visualSeed: number;
+      loot: FixedLootEntry[];
     };

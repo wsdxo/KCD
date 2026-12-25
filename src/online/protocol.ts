@@ -178,6 +178,12 @@ function isCombatantState(value: unknown): value is CombatantState {
     isRecord(pos) &&
     isFiniteNumber(pos.x) &&
     isFiniteNumber(pos.z) &&
+    isFiniteNumber(value.y) &&
+    isFiniteNumber(value.vy) &&
+    isFiniteNumber(value.airVx) &&
+    isFiniteNumber(value.airVz) &&
+    typeof value.airborne === 'boolean' &&
+    isFiniteNumber(value.launchImmunityUntilTick) &&
     isFiniteNumber(value.facing) &&
     isLane(value.stance) &&
     isFiniteNumber(value.hp) &&
@@ -196,12 +202,60 @@ function isCombatantState(value: unknown): value is CombatantState {
   );
 }
 
+function isDestructibleState(value: unknown): boolean {
+  if (!isRecord(value)) return false;
+  const pos = value.pos;
+  return (
+    typeof value.id === 'string' &&
+    typeof value.kind === 'string' &&
+    isRecord(pos) &&
+    isFiniteNumber(pos.x) &&
+    isFiniteNumber(pos.z) &&
+    isFiniteNumber(value.radius) &&
+    isFiniteNumber(value.hp) &&
+    isFiniteNumber(value.maxHp) &&
+    isFiniteNumber(value.mass) &&
+    typeof value.material === 'string' &&
+    Array.isArray(value.fixedLoot) &&
+    typeof value.canChain === 'boolean' &&
+    isFiniteNumber(value.visualSeed) &&
+    typeof value.alive === 'boolean'
+  );
+}
+
+function isProjectileSnapshot(value: unknown): boolean {
+  if (!isRecord(value)) return false;
+  const pos = value.pos;
+  const prev = value.prevPos;
+  return (
+    isFiniteNumber(value.id) &&
+    typeof value.ownerId === 'string' &&
+    (value.kind === 'bolt' || value.kind === 'thrown') &&
+    typeof value.actionId === 'string' &&
+    typeof value.abilityId === 'string' &&
+    isRecord(pos) &&
+    isFiniteNumber(pos.x) &&
+    isFiniteNumber(pos.z) &&
+    isRecord(prev) &&
+    isFiniteNumber(prev.x) &&
+    isFiniteNumber(prev.z) &&
+    isFiniteNumber(value.vx) &&
+    isFiniteNumber(value.vz) &&
+    isFiniteNumber(value.radius) &&
+    (value.lane === 'left' || value.lane === 'top' || value.lane === 'right')
+  );
+}
+
 function isCombatSnapshot(value: unknown): value is CombatSnapshot {
   if (!isRecord(value)) return false;
   return (
     isFiniteNumber(value.tick) &&
     Array.isArray(value.combatants) &&
     value.combatants.every(isCombatantState) &&
+    Array.isArray(value.props) &&
+    value.props.every(isDestructibleState) &&
+    Array.isArray(value.projectiles) &&
+    value.projectiles.every(isProjectileSnapshot) &&
     typeof value.roundOver === 'boolean' &&
     (value.winnerTeam === null || isFiniteNumber(value.winnerTeam)) &&
     typeof value.draw === 'boolean'
@@ -250,6 +304,47 @@ function isSimEvent(value: unknown): value is SimEvent {
       return (
         (value.winnerTeam === null || isFiniteNumber(value.winnerTeam)) &&
         typeof value.draw === 'boolean'
+      );
+    case 'body.launched':
+      return (
+        typeof value.actor === 'string' &&
+        typeof value.source === 'string' &&
+        isFiniteNumber(value.vx) &&
+        isFiniteNumber(value.vy) &&
+        isFiniteNumber(value.vz)
+      );
+    case 'body.landed':
+      return (
+        typeof value.actor === 'string' &&
+        isFiniteNumber(value.impactSpeed) &&
+        isFiniteNumber(value.x) &&
+        isFiniteNumber(value.z)
+      );
+    case 'prop.damaged':
+      return (
+        typeof value.propId === 'string' &&
+        typeof value.source === 'string' &&
+        isFiniteNumber(value.damage) &&
+        isFiniteNumber(value.impulse) &&
+        isFiniteNumber(value.hpAfter) &&
+        isFiniteNumber(value.x) &&
+        isFiniteNumber(value.z)
+      );
+    case 'prop.destroyed':
+      return (
+        typeof value.propId === 'string' &&
+        typeof value.source === 'string' &&
+        isFiniteNumber(value.x) &&
+        isFiniteNumber(value.z) &&
+        typeof value.kind === 'string' &&
+        isFiniteNumber(value.visualSeed) &&
+        Array.isArray(value.loot) &&
+        value.loot.every(
+          (entry) =>
+            isRecord(entry) &&
+            typeof entry.itemId === 'string' &&
+            isFiniteNumber(entry.count),
+        )
       );
     default:
       return false;

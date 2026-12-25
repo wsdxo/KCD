@@ -121,6 +121,7 @@ export class WorldEncounter {
       wave,
       carry,
       progress: this.progress,
+      strength: this.progress.attributes.strength,
       content: this.host.content,
       resolvedKit: this.host.resolvedKit(),
       resolvedArmor: this.host.resolvedArmor(),
@@ -169,6 +170,7 @@ export class WorldEncounter {
       camera: this.host.camera,
       models: this.combatModels,
       center: this.combatCenter,
+      scene: this.host.scene,
       localId: 'p1',
       onShake: (a) => {
         this.trauma = Math.min(1, this.trauma + a);
@@ -307,7 +309,7 @@ export class WorldEncounter {
       this.ui.setWorldThreatMarker(
         new THREE.Vector3(
           this.combatCenter.x + attacker.pos.x,
-          2.65,
+          2.65 + attacker.y,
           this.combatCenter.z + attacker.pos.z,
         ),
         this.host.camera,
