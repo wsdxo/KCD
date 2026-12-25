@@ -4,6 +4,8 @@ import type { Lane } from '../data/combatTypes.ts';
 export interface CombatantCardInfo {
   id: string;
   name: string;
+  affix?: string;
+  affixDesc?: string;
   hp: number;
   maxHp: number;
   stamina: number;
@@ -50,6 +52,7 @@ export interface ThreatInfo {
 interface EnemyCardRefs {
   root: HTMLElement;
   name: HTMLElement;
+  affix: HTMLElement;
   hp: HTMLElement;
   hpText: HTMLElement;
   st: HTMLElement;
@@ -103,6 +106,7 @@ export class UI {
   readonly questText = el('quest-text');
   readonly compassPlace = el('compass-place');
   readonly compassSub = el('compass-sub');
+  readonly worldClock = el('world-clock');
   readonly hpFill = el('hp-fill');
   readonly hpText = el('hp-text');
   readonly staminaFill = el('stamina-fill');
@@ -229,6 +233,10 @@ export class UI {
     }
     this.onlineBanner.textContent = text;
     this.onlineBanner.classList.remove('hidden');
+  }
+
+  setWorldClock(text: string): void {
+    this.worldClock.textContent = text;
   }
 
   /* ---------------- fade / modal / toast ---------------- */
@@ -426,7 +434,7 @@ export class UI {
         card.className = 'enemy-card';
         card.dataset.id = e.id;
         card.innerHTML =
-          `<div class="enemy-top"><b class="e-name"></b><span class="enemy-stance">` +
+          `<div class="enemy-top"><b class="e-name"></b><span class="enemy-affix hidden"></span><span class="enemy-stance">` +
           `<i class="lane-pip" data-lane="left">左</i><i class="lane-pip" data-lane="top">上</i><i class="lane-pip" data-lane="right">右</i>` +
           `</span></div>` +
           `<div class="bar hp"><i class="e-hp"></i><span class="e-hp-text"></span></div>` +
@@ -437,6 +445,7 @@ export class UI {
         this.enemyCards.set(e.id, {
           root: card,
           name: card.querySelector<HTMLElement>('.e-name')!,
+          affix: card.querySelector<HTMLElement>('.enemy-affix')!,
           hp: card.querySelector<HTMLElement>('.e-hp')!,
           hpText: card.querySelector<HTMLElement>('.e-hp-text')!,
           st: card.querySelector<HTMLElement>('.e-st')!,
@@ -451,6 +460,9 @@ export class UI {
       ref.root.classList.toggle('target', !!e.target);
       ref.root.classList.toggle('dead', !!e.dead);
       ref.name.textContent = e.name;
+      ref.affix.textContent = e.affix ? `【${e.affix}】` : '';
+      ref.affix.title = e.affixDesc ?? '';
+      ref.affix.classList.toggle('hidden', !e.affix);
       ref.hp.style.width = pct(e.hp, e.maxHp);
       ref.hpText.textContent = e.hpText ?? `${Math.ceil(Math.max(0, e.hp))} / ${Math.round(e.maxHp)}`;
       ref.st.style.width = pct(e.stamina, e.maxStamina);
@@ -517,7 +529,7 @@ export class UI {
       <p><b>看屏幕下方的大箭头与倒计时条</b>：<span class="tag">◀ 左</span>按 1、<span class="tag">▲ 上</span>按 2、<span class="tag">▶ 右</span>按 3；敌人头顶也会显示对应方向标记，对应架势键会闪烁。只要切到同方向并在站立状态，就会自动格挡。倒计时进入当前武器的弹反窗口时按右键或 K 可<b>弹反</b>（基础 ≤8 tick，刺剑更宽、巨剑 ≤6 tick，提示会显示实际窗口）；金色「⚠ 破防来袭」需按空格闪避或抢先攻击。营地敌人使用快慢刀：快刀约 0.55–0.60 秒、慢刀约 0.77–0.87 秒。在线与大师陪练保持标准速度。</p>
       <p><span class="tag">鼠标左键 / J</span> 轻击　<span class="tag">鼠标右键 / K</span> 重击；若敌方攻击在弹反窗口内命中且架势匹配，按下右键或 K 会转为<b>弹反</b>（时机准确才生效，空挥会硬直并扣体力）。</p>
       <p><b>推荐键盘战斗</b>：<span class="tag">1 / 2 / 3</span> 切架势、<span class="tag">J</span> 轻击、<span class="tag">K</span> 重击/弹反、<span class="tag">F</span> 破防、<span class="tag">Q</span> 佯攻、<span class="tag">空格</span> 闪避。若浏览器或扩展启用了“按住右键拖动”的鼠标手势（后退/关闭/刷新），全程用键盘即可完全避开；游戏已屏蔽右键菜单、在战斗中自动锁定鼠标并拦截误触发的后退。</p>
-      <p class="muted">营地采用固定单档难度（没有难度选择）：你 160 HP / 140 体力，敌人 70 / 80 HP；需要自己按 1 / 2 / 3 切架势。清剿营地后开放<b>两波营地试炼</b>（第二波为弩手 + 半血进入二阶段的流亡队长），数值按当前装备平均档位提高但不压缩读招时间；试炼与巡逻敌人带有铁壁/嗜血/迅捷精英词缀，击败后额外获得金币。林道还有一支<b>巡逻队</b>：靠近会先警戒再追击，拉远会脱战回巢；击败后可反复获得金币、绷带与熟练度。战斗中按 <span class="tag">H</span> 使用绷带（恢复 35% 最大生命并止血）；按 Esc（若鼠标锁定则先释放，再按一次）可暂停、撤退或保存并退出。</p>
+      <p class="muted">营地采用固定单档难度（没有难度选择）：你 160 HP / 140 体力，敌人 70 / 80 HP；需要自己按 1 / 2 / 3 切架势。清剿营地后开放<b>两波营地试炼</b>（第二波为弩手 + 半血进入二阶段的流亡队长），数值按当前装备平均档位提高但不压缩读招时间；试炼、巡逻与悬赏敌人带有铁壁/嗜血/迅捷精英词缀，敌人卡显示词缀徽标并可悬停查看说明，击败后额外获得金币。林道还有<b>3 套轮换巡逻队</b>（弩盾 / 剑斧 / 弩斧）：靠近会先警戒再追击，拉远会脱战回巢；击败后可反复获得金币、绷带与熟练度。灰栎村告示板在清剿营地后提供可重复接取的<b>悬赏 · 流亡队长</b>，击败后获得 80 金币 + 3 绷带与精英战利品。战斗中按 <span class="tag">H</span> 使用绷带（恢复 35% 最大生命并止血）；按 Esc（若鼠标锁定则先释放，再按一次）可暂停、撤退或保存并退出。</p>
       <p class="muted"><b>装备与流派</b>：灰栎村军械架随主线解锁装备（T1 初装 → 清剿营地 T2 → 修会盖印 T3 → 进入鉴律场 T4 七印毕业）。锤盾 / 壁垒 / 不动壁垒 + 板甲是简单稳健的「轮椅流」：壁垒系命中吸血（12% / 25%），板甲系持续回血（锁甲 0.5、板甲 1.5、不动板甲 4.0 生命/秒），毕业组合可以硬吃招式站撸。刺剑系 + 迅影轻装吃弹反与闪避；长枪系控距穿刺；战斧系慢重斩与破防；断律巨剑系是高风险高收益；誓约长剑是通用均衡毕业装。军械架还会显示武器熟练度（Lv2 起每级该系伤害 +2.5%，Lv5 共 +10%）、可装备最多 2 个 Perk、显示并修理护甲耐久，并出售绷带（12 金币 / 条，上限 9 条）。鉴律场在线决斗可选长剑 / 锤盾 / 长枪 / 战斧 4 套标准化 T1 流派与统一棉甲。</p>
       <p><span class="tag">F</span> 破防（不可格挡/弹反，削减体力并使防御者失衡）　<span class="tag">Q</span> 佯攻（重击前摇中取消）　<span class="tag">空格</span> 闪避（仅可在站立或攻击恢复段使用，带无敌帧）</p>
       <p><span class="tag">W A S D</span> 相对目标移动　<span class="tag">Tab</span> 切换 PVE 目标。攻击命中前会进行短距离冲刺与朝向修正。</p>
@@ -525,7 +537,8 @@ export class UI {
       <p class="muted">退出游戏：标题界面或暂停菜单点击「保存并退出游戏」会先写入存档；通过一键启动器运行时会同时停止本地后台服务并尝试关闭页面。</p>
       <h3>知识机关</h3>
       <p>钟楼地窖：组合 NOT / AND / XOR 逻辑门使符文闸通电。七锁回廊：判断死锁循环，选择最少的执事松手。烽火台：为停等式 ARQ 选择确认、超时与去重策略，在丢包和重复包下于期限内送达三段军情。</p>
-      <p class="muted">每个谜题都有 3 层提示，界面中可逐层翻阅；解开后自动解锁对应手稿与学士批注（Codex）。</p>
+      <p>七律后续四机关：修道院侧堂的<b>大索引书库</b>（4 次内二分查禁书）与<b>多舌圣堂</b>（最多 3 页证据核验回声神谕是否幻觉）、烽火台旁的<b>观星台</b>（选择特征训练辨药鹰，避免过拟合）、竞技场外的<b>习律傀儡</b>（调整奖励塑形训练 Q-learning 傀儡避开陷阱）。</p>
+      <p class="muted">每个谜题都有 3 层提示，界面中可逐层翻阅；解开后会记录进度，部分机关同时解锁对应手稿与学士批注（Codex）。</p>
       <h3>鉴律场与在线</h3>
       <p>标题界面可直接进入鉴律场。训练场可选静态木桩或可调参数/预设的陪练 AI；镜厅决斗使用服务器权威的 60Hz 模拟、30Hz 输入与快照，五局三胜。在线功能需要启动本地服务器（<code>npm start</code>），单机可离线训练。</p>
       <h3>可视化编辑器</h3>

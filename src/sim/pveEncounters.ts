@@ -1,7 +1,7 @@
 import { aiConfigFromPreset, type DuelAIConfig } from './ai.ts';
 import { PVE_PROFILE } from './pveProfile.ts';
 
-export type EncounterKind = 'camp' | 'trial' | 'patrol';
+export type EncounterKind = 'camp' | 'trial' | 'patrol' | 'bounty';
 
 export type EnemyAffixId = 'bulwark' | 'bloodthirsty' | 'swift';
 
@@ -87,8 +87,35 @@ export function enemyDisplayName(spec: EnemySpec): string {
   return affix ? `${spec.name} · ${affix.name}` : spec.name;
 }
 
+const PATROL_ROTATION: readonly WaveSpec[] = [
+  {
+    title: '林道巡逻队 · 弩盾队',
+    sub: '迅捷弩手更快换位 · 铁壁盾卫举盾更稳 · Tab 切换目标',
+    enemies: [
+      { name: '巡逻 · 弩手', baseKit: 'crossbow', armor: 'gambeson', hpIndex: 0, affix: 'swift' },
+      { name: '巡逻 · 盾卫', baseKit: 'maceshield_bulwark', armor: 'mail', hpIndex: 1, affix: 'bulwark' },
+    ],
+  },
+  {
+    title: '林道巡逻队 · 剑斧队',
+    sub: '迅捷剑客贴身快攻 · 嗜血斧手命中回血 · Tab 切换目标',
+    enemies: [
+      { name: '巡逻 · 剑客', baseKit: 'sword_riposte', armor: 'gambeson', hpIndex: 0, affix: 'swift' },
+      { name: '巡逻 · 斧手', baseKit: 'axe', armor: 'mail', hpIndex: 1, affix: 'bloodthirsty' },
+    ],
+  },
+  {
+    title: '林道巡逻队 · 弩斧队',
+    sub: '迅捷弩手远程压制 · 嗜血斧手重斩回血 · Tab 切换目标',
+    enemies: [
+      { name: '巡逻 · 弩手', baseKit: 'crossbow', armor: 'gambeson', hpIndex: 0, affix: 'swift' },
+      { name: '巡逻 · 斧手', baseKit: 'axe', armor: 'mail', hpIndex: 1, affix: 'bloodthirsty' },
+    ],
+  },
+];
+
 /** Pure encounter definitions. Callers resolve unknown editor kits/armors at the boundary. */
-export function buildEncounterWaves(kind: EncounterKind, campName: string): WaveSpec[] {
+export function buildEncounterWaves(kind: EncounterKind, campName: string, variant = 0): WaveSpec[] {
   if (kind === 'camp') {
     return [
       {
@@ -102,13 +129,17 @@ export function buildEncounterWaves(kind: EncounterKind, campName: string): Wave
     ];
   }
   if (kind === 'patrol') {
+    const idx = Math.abs(Math.trunc(variant)) % PATROL_ROTATION.length;
+    return [PATROL_ROTATION[idx]!];
+  }
+  if (kind === 'bounty') {
     return [
       {
-        title: '林道巡逻队',
-        sub: '迅捷弩手更快换位 · 铁壁盾卫举盾更稳 · Tab 切换目标',
+        title: '悬赏 · 流亡队长',
+        sub: '铁壁盾卫护阵 · 嗜血队长半血狂暴 · Tab 切换目标',
         enemies: [
-          { name: '巡逻 · 弩手', baseKit: 'crossbow', armor: 'gambeson', hpIndex: 0, affix: 'swift' },
-          { name: '巡逻 · 盾卫', baseKit: 'maceshield_bulwark', armor: 'mail', hpIndex: 1, affix: 'bulwark' },
+          { name: '悬赏 · 铁壁盾卫', baseKit: 'maceshield_bulwark', armor: 'plate', hpIndex: 1, affix: 'bulwark' },
+          { name: '悬赏 · 流亡队长', baseKit: 'axe', armor: 'plate', hpIndex: 1, affix: 'bloodthirsty' },
         ],
       },
     ];

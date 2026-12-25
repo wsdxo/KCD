@@ -7,6 +7,7 @@ export function openNotice(
   progress: GameProgress,
   save: () => void,
   onQuestChange: () => void,
+  onStartBounty?: () => void,
 ): void {
   const f = progress.flags;
   const stage = progress.questStage;
@@ -39,6 +40,15 @@ export function openNotice(
     <p class="muted">羊皮纸被钉在橡木板上，边角还留着雨水的盐渍。告示板同时记录了村中的知识机关线索。</p>
     <div class="notice-grid">
       ${mainBody}
+      <div class="notice-item ${f.campCleared ? '' : 'locked'}">
+        <b>悬赏 · 流亡队长</b>
+        <span>${f.campCleared ? '铁壁盾卫护阵、嗜血队长半血狂暴。击败后获得 80 金币 + 3 绷带，并按词缀敌人追加精英战利品（+20 金币）。' : '清剿林地土匪营地后开放。'}</span>
+        ${
+          f.campCleared && onStartBounty
+            ? '<div class="action-row"><button class="btn primary" id="bounty-start">接下悬赏并迎战</button></div>'
+            : ''
+        }
+      </div>
       <div class="notice-item ${f.clockOpened ? 'done' : ''}">
         <b>钟楼地窖的符文闸（可选）</b>
         <span>${f.clockOpened ? '闸门已通电。' : '三根拉杆控制 NOT / AND / XOR 门。调整输入，让符文闸亮起正确的输出。'}</span>
@@ -55,7 +65,11 @@ export function openNotice(
     save();
     onQuestChange();
     ui.toast('已接取委托：比武资格 · 鉴律令');
-    openNotice(ui, progress, save, onQuestChange);
+    openNotice(ui, progress, save, onQuestChange, onStartBounty);
+  });
+  body.querySelector('#bounty-start')?.addEventListener('click', () => {
+    ui.closeModal(true);
+    onStartBounty?.();
   });
   body.querySelector('#notice-close')?.addEventListener('click', () => ui.closeModal());
 }

@@ -31,6 +31,10 @@ const IT_KINDS: readonly InteractableKind[] = [
   'library',
   'beacon',
   'arena',
+  'index',
+  'eagle',
+  'puppet',
+  'oracle',
 ];
 
 const POI_KIND_LABEL: Record<PoiKind, string> = {
@@ -51,6 +55,10 @@ const IT_KIND_LABEL: Record<InteractableKind, string> = {
   library: '旧书室 library',
   beacon: '烽火台 beacon',
   arena: '鉴律场大门 arena',
+  index: '大索引书库 index',
+  eagle: '观星台 eagle',
+  puppet: '习律傀儡 puppet',
+  oracle: '多舌圣堂 oracle',
 };
 
 function hexOf(n: number): string {

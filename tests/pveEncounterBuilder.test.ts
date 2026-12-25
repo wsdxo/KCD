@@ -7,6 +7,7 @@ import {
   buildEncounterWaves,
   enemyAIConfig,
   enemyDisplayName,
+  type EncounterKind,
 } from '../src/sim/pveEncounters.ts';
 import {
   PVE_ARENA_RADIUS,
@@ -19,7 +20,7 @@ const content = DEFAULT_CONTENT as unknown as EncounterContent;
 const baseProgress = { mastery: {}, perks: [], armorDurability: {} };
 
 function build(
-  kind: 'camp' | 'trial' | 'patrol',
+  kind: EncounterKind,
   waveIndex: number,
   opts: {
     kit?: string;
@@ -63,7 +64,7 @@ test('encounter builder: camp baseline keeps unmodified waves and fixed arena ra
 test('encounter builder: trial wave 2 applies swift crossbow and bloodthirsty captain', () => {
   const built = build('trial', 1);
   assert.deepEqual(built.enemyAffixes, ['swift', 'bloodthirsty']);
-  assert.deepEqual(built.enemyNames, ['流亡 · 林道弩手 · 迅捷', '流亡 · 队长 · 嗜血']);
+  assert.deepEqual(built.enemyNames, ['流亡 · 林道弩手', '流亡 · 队长']);
   assert.equal(built.captainActive, true);
 
   const p2 = built.sim.getCombatant('p2')!;
@@ -80,8 +81,8 @@ test('encounter builder: patrol scales with gear, adds bulwark HP and slower shi
   const scale = pvePatrolScale(2);
   assert.deepEqual(built.scales, scale);
   assert.deepEqual(built.enemyAffixes, ['swift', 'bulwark']);
-  assert.equal(built.enemyNames[0], '巡逻 · 弩手 · 迅捷');
-  assert.equal(built.enemyNames[1], '巡逻 · 盾卫 · 铁壁');
+  assert.equal(built.enemyNames[0], '巡逻 · 弩手');
+  assert.equal(built.enemyNames[1], '巡逻 · 盾卫');
   const p2 = built.sim.getCombatant('p2')!;
   const p3 = built.sim.getCombatant('p3')!;
   assert.equal(p2.maxHp, Math.round(PVE_PROFILE.enemy.hp[0] * scale.enemyHp));
@@ -171,4 +172,30 @@ test('elite affixes adjust AI tendencies and display names', () => {
   const blood = enemyAIConfig('p3', 'axe', true, false, 'bloodthirsty');
   assert.ok(blood.aggression > captain.aggression);
   assert.equal(enemyDisplayName({ name: '流亡 · 队长', baseKit: 'axe', armor: 'plate', hpIndex: 1, affix: 'bloodthirsty' }), '流亡 · 队长 · 嗜血');
+});
+
+test('patrol rotation offers three deterministic compositions and cycles', () => {
+  const v0 = buildEncounterWaves('patrol', '林地土匪营地', 0);
+  const v1 = buildEncounterWaves('patrol', '林地土匪营地', 1);
+  const v2 = buildEncounterWaves('patrol', '林地土匪营地', 2);
+  assert.deepEqual(v0[0]!.enemies.map((e) => e.baseKit), ['crossbow', 'maceshield_bulwark']);
+  assert.deepEqual(v1[0]!.enemies.map((e) => e.baseKit), ['sword_riposte', 'axe']);
+  assert.deepEqual(v2[0]!.enemies.map((e) => e.baseKit), ['crossbow', 'axe']);
+  assert.deepEqual(v1[0]!.enemies.map((e) => e.affix), ['swift', 'bloodthirsty']);
+  assert.deepEqual(v2[0]!.enemies.map((e) => e.affix), ['swift', 'bloodthirsty']);
+  assert.deepEqual(buildEncounterWaves('patrol', '林地土匪营地', 3), v0);
+  assert.equal(v1[0]!.title.includes('剑斧'), true);
+});
+
+test('bounty encounter builds a captain elite pair with two affixes', () => {
+  const built = build('bounty', 0);
+  assert.deepEqual(built.enemyNames, ['悬赏 · 铁壁盾卫', '悬赏 · 流亡队长']);
+  assert.deepEqual(built.enemyBaseKits, ['maceshield_bulwark', 'axe']);
+  assert.deepEqual(built.enemyAffixes, ['bulwark', 'bloodthirsty']);
+  assert.equal(built.captainActive, true);
+  assert.equal(built.sim.ruleset.name, '悬赏追猎');
+  assert.deepEqual(built.scales, pveTrialScale(1));
+  const p3 = built.sim.getCombatant('p3')!;
+  assert.equal(p3.maxHp, Math.round(PVE_PROFILE.enemy.hp[1] * CAPTAIN_HP_MUL));
+  assert.equal(built.sim.kits.pve_axe!.mods?.lifestealPct, ENEMY_AFFIXES.bloodthirsty.lifestealPct);
 });

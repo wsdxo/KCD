@@ -28,6 +28,7 @@ import { openLogicPuzzle } from './logicPuzzleUI.ts';
 import { openMap } from './mapUI.ts';
 import { openNotice } from './noticeUI.ts';
 import { openArmory } from './armoryUI.ts';
+import { openLawTrial } from './sevenLawsUI.ts';
 import {
   openCampPrepModal,
   openCampTrialModal,
@@ -39,6 +40,8 @@ import {
   renderWorldQuestHud,
 } from './worldUI.ts';
 import { WorldEncounter } from './worldEncounter.ts';
+import { applyWorldClock } from './worldAtmosphere.ts';
+import { DEFAULT_CLOCK_MINUTES, advanceWorldClock } from '../sim/worldClock.ts';
 
 const CAMP_ENEMIES = [
   { id: 'p2', name: '土匪 · 长刀手', offset: { x: -1.9, z: 0.3 }, simPos: { x: -1.7, z: -0.5 } },
@@ -118,6 +121,7 @@ export class WorldMode {
   private readonly encounter: WorldEncounter;
   private lastTime = 0;
   private enemyModelKits = { p2: '', p3: '' };
+  private clockMinutes = DEFAULT_CLOCK_MINUTES;
 
   constructor(deps: WorldModeDeps) {
     this.deps = deps;
@@ -435,6 +439,7 @@ export class WorldMode {
     this.applyCampVisibility();
     this.resetPatrolState();
     this.ui.setHudMode('world');
+    applyWorldClock(this.world, this.ui, this.clockMinutes);
     this.ui.clearCombatants();
     this.ui.setRound(null);
     this.ui.hidePrompt();
@@ -453,6 +458,7 @@ export class WorldMode {
     this.applyCampVisibility();
     this.resetPatrolState();
     this.ui.setHudMode('world');
+    applyWorldClock(this.world, this.ui, this.clockMinutes);
     this.ui.clearCombatants();
     this.ui.setRound(null);
     this.ui.hidePrompt();
@@ -491,6 +497,7 @@ export class WorldMode {
       fire: 'fire',
       library: 'library',
       arena: 'arena',
+      index: 'index', eagle: 'eagle', puppet: 'puppet', oracle: 'oracle',
     };
     const k = map[kind];
     if (!k) return;
@@ -502,6 +509,8 @@ export class WorldMode {
 
   update(dt: number, time: number): void {
     if (!this.active) return;
+    this.clockMinutes = advanceWorldClock(this.clockMinutes, dt);
+    applyWorldClock(this.world, this.ui, this.clockMinutes);
     const gameplayActive = this.encounter.gameplayActive();
     this.raw.setAutoLock(gameplayActive && !this.ui.isModalOpen());
     if (this.encounter.isCombat()) {
@@ -747,6 +756,9 @@ export class WorldMode {
         openNotice(this.ui, this.progress, this.save, () => {
           this.audio.play('quest');
           this.updateQuestHud();
+        }, () => {
+          this.encounter.start('bounty');
+          this.raw.requestLock();
         });
         break;
       }
@@ -852,6 +864,14 @@ export class WorldMode {
           'lore.beacon_laws',
           'lore.clockwork_workshop',
         ]);
+        break;
+      }
+      case 'index':
+      case 'eagle':
+      case 'puppet':
+      case 'oracle': {
+        this.raw.exitLock();
+        openLawTrial(it.kind, this.ui, this.progress, this.save, () => this.audio.play('quest'));
         break;
       }
       case 'beacon': {

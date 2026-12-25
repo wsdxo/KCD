@@ -165,6 +165,27 @@ test('elite affix loot adds 10 bonus gold per affixed enemy', () => {
   assert.equal(progress.stats.kills, 4);
 });
 
+test('bounty victory pays repeatable gold/bandages plus elite loot', () => {
+  const progress = makeProgress();
+  const result = settleEncounterVictory(progress, {
+    kind: 'bounty',
+    kitId: 'axe',
+    armorId: 'gambeson',
+    resolvedKitId: 'axe',
+    resolvedArmorId: 'gambeson',
+    eliteAffixes: 2,
+    totals: { damageDealt: 90, damageTaken: 25, kills: 2 },
+  });
+  assert.equal(result.rewardGold, 80);
+  assert.equal(result.rewardBandages, 3);
+  assert.equal(result.eliteGold, 20);
+  assert.equal(progress.gold, 110);
+  assert.equal(progress.bandages, 4);
+  assert.equal(progress.stats.kills, 2);
+  assert.equal(progress.stats.trialsWon, 0);
+  assert.equal(result.armorNow, 85);
+});
+
 test('defeat restores a deep snapshot without sharing nested references', () => {
   const snapshot = makeProgress({
     gold: 42,

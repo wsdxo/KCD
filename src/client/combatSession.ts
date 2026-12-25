@@ -49,6 +49,8 @@ export interface EnemyHudSpec {
   name: string;
   target?: boolean;
   hpText?: string;
+  affix?: string;
+  affixDesc?: string;
 }
 
 export function toThreatInfo(
@@ -216,6 +218,8 @@ export class CombatSession {
           name: spec.name,
           target: spec.target,
           hpText: spec.hpText,
+          affix: spec.affix,
+          affixDesc: spec.affixDesc,
         });
       })
       .filter((v): v is NonNullable<typeof v> => v !== null);

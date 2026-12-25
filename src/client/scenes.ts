@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { PoiDef, WorldLayoutDef, InteractableDef } from '../data/world.ts';
 import { interactableWorldPos } from '../data/world.ts';
+import { addLawLandmarks } from './lawLandmarks.ts';
 
 export interface Collider {
   x: number;
@@ -13,6 +14,7 @@ export interface WorldSceneHandle {
   colliders: Collider[];
   worldRoot: THREE.Group;
   update(time: number, dt: number): void;
+  sky: THREE.Mesh;
   sun: THREE.DirectionalLight;
   hemi: THREE.HemisphereLight;
 }
@@ -813,6 +815,7 @@ export function buildWorldScene(layout: WorldLayoutDef, opts: { low?: boolean } 
   grass.count = gi;
   grass.instanceMatrix.needsUpdate = true;
   worldRoot.add(grass);
+  addLawLandmarks(worldRoot, layout);
 
   const update = (time: number, dt: number): void => {
     const su = (sky as THREE.Mesh & { userData: { u: { uTime: { value: number } } } }).userData.u;
@@ -830,7 +833,7 @@ export function buildWorldScene(layout: WorldLayoutDef, opts: { low?: boolean } 
     }
     void dt;
   };
-  return { scene, colliders, worldRoot, update, sun, hemi };
+  return { scene, colliders, worldRoot, update, sky, sun, hemi };
 }
 
 export function buildArenaScene(opts: { low?: boolean } = {}): ArenaSceneHandle {

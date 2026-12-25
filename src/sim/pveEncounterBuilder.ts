@@ -6,7 +6,6 @@ import { PVE_PROFILE, pvePatrolScale, pveTrialScale, resolvePveNumbers } from '.
 import {
   CAPTAIN_HP_MUL,
   enemyAffixDef,
-  enemyDisplayName,
   type EncounterCarry,
   type EncounterKind,
   type EnemyAffixDef,
@@ -79,7 +78,7 @@ export function buildEncounterSim(input: EncounterSimInput): EncounterSimBuild {
   const profile = PVE_PROFILE;
   const power = kind === 'camp' ? 1 : gearPower(input.resolvedKit, input.resolvedArmor);
   const scales =
-    kind === 'trial'
+    kind === 'trial' || kind === 'bounty'
       ? pveTrialScale(power)
       : kind === 'patrol'
         ? pvePatrolScale(power)
@@ -156,7 +155,14 @@ export function buildEncounterSim(input: EncounterSimInput): EncounterSimBuild {
   const enemyStamina = numbers.enemyStamina;
   const ruleset = {
     ...RULESETS.pve,
-    name: kind === 'trial' ? '营地试炼' : kind === 'patrol' ? '林道巡逻战' : '林地遭遇战',
+    name:
+      kind === 'trial'
+        ? '营地试炼'
+        : kind === 'patrol'
+          ? '林道巡逻战'
+          : kind === 'bounty'
+            ? '悬赏追猎'
+            : '林地遭遇战',
     arenaRadius: PVE_ARENA_RADIUS,
     bleed: profile.bleed
       ? { ...RULESETS.pve.bleed }
@@ -210,7 +216,7 @@ export function buildEncounterSim(input: EncounterSimInput): EncounterSimBuild {
     sim,
     p2BaseKit,
     p3BaseKit,
-    enemyNames: [enemyDisplayName(wave.enemies[0]), enemyDisplayName(wave.enemies[1])],
+    enemyNames: [wave.enemies[0].name, wave.enemies[1].name],
     enemyBaseKits: [p2BaseKit, p3BaseKit],
     enemyArmorIds: [enemyArmorP2, enemyArmorP3],
     enemyAffixes: [wave.enemies[0].affix ?? null, wave.enemies[1].affix ?? null],

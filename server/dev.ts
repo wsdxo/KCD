@@ -1,7 +1,16 @@
+import { execFileSync } from 'node:child_process';
 import { timingSafeEqual } from 'node:crypto';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { createServer } from 'vite';
 import type { Plugin } from 'vite';
 import { startDuelServer } from './server.ts';
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+execFileSync(process.execPath, [path.join(root, 'scripts', 'build-html.mjs')], {
+  cwd: root,
+  stdio: 'inherit',
+});
 
 const wsPort = Number(process.env.PORT || 8787);
 const uiPort = Number(process.env.UI_PORT || 5173);

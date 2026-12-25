@@ -4,6 +4,7 @@ import type { CombatSim } from '../sim/combatSim.ts';
 import { DuelAI } from '../sim/ai.ts';
 import {
   buildEncounterWaves,
+  enemyAffixDef,
   enemyAIConfig,
   type EncounterCarry,
   type EncounterKind,
@@ -101,7 +102,13 @@ export class WorldEncounter {
   ): void {
     if (this.submode === 'combat') return;
     if (waveIndex === 0 || this.waves.length === 0 || this.kind !== kind) {
-      this.waves = buildEncounterWaves(kind, this.host.campPoi?.name ?? '林地土匪营地');
+      const variant =
+        kind === 'patrol' ? Math.floor((this.progress.stats.kills ?? 0) / 2) : 0;
+      this.waves = buildEncounterWaves(
+        kind,
+        this.host.campPoi?.name ?? '林地土匪营地',
+        variant,
+      );
     }
     this.kind = kind;
     this.waveIndex = waveIndex;
@@ -123,6 +130,9 @@ export class WorldEncounter {
     this.combatCenter.set(this.campCenter.x, 0, this.campCenter.z);
     if (kind === 'patrol') {
       const pp = this.host.getPatrolPos();
+      this.combatCenter.set(pp.x, 0, pp.z);
+    } else if (kind === 'bounty') {
+      const pp = this.host.getPlayerPose().pos;
       this.combatCenter.set(pp.x, 0, pp.z);
     }
 
@@ -183,6 +193,8 @@ export class WorldEncounter {
         ? '营地遭遇战 · 轻击快刀 / 重击慢刀；看箭头切架势格挡'
         : kind === 'patrol'
           ? '林道巡逻队 · 弩手会保持距离射击，靠近压制并赢取战利品'
+          : kind === 'bounty'
+            ? '悬赏追猎 · 铁壁盾卫与嗜血队长；击败后领取悬赏金币与绷带'
           : waveIndex === 0
             ? `营地试炼 · 第一波（生命 ×${build.scales.enemyHp.toFixed(1)} / 伤害 ×${build.scales.enemyDamage.toFixed(1)}），读招时间不变`
             : '营地试炼 · 第二波：队长半血进入二阶段，弩手远程狙击；读招时间不变';
@@ -308,9 +320,23 @@ export class WorldEncounter {
     });
     this.ui.setStance(p1.currentAction?.lane ?? p1.stance);
     const p3Name = this.captainEnraged ? `${this.enemyNames[1]} · 狂暴` : this.enemyNames[1];
+    const affix2 = enemyAffixDef(this.enemyAffixes[0] ?? undefined);
+    const affix3 = enemyAffixDef(this.enemyAffixes[1] ?? undefined);
     session.updateEnemyHud([
-      { id: 'p2', name: this.enemyNames[0], target: p2.id === this.lockedTargetId },
-      { id: 'p3', name: p3Name, target: p3.id === this.lockedTargetId },
+      {
+        id: 'p2',
+        name: this.enemyNames[0],
+        target: p2.id === this.lockedTargetId,
+        affix: affix2?.name,
+        affixDesc: affix2?.description,
+      },
+      {
+        id: 'p3',
+        name: p3Name,
+        target: p3.id === this.lockedTargetId,
+        affix: affix3?.name,
+        affixDesc: affix3?.description,
+      },
     ]);
     const wave = this.waves[this.waveIndex];
     this.ui.setRound({

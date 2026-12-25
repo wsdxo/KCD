@@ -44,7 +44,7 @@ export function renderWorldPlayerHud(
     maxHp: view.maxHp,
     stamina: view.stamina,
     maxStamina: view.maxStamina,
-    status: `金币 ${view.gold} · 已解机关 ${view.solvedPuzzles} / 3${trialText}`,
+    status: `金币 ${view.gold} · 已解机关 ${view.solvedPuzzles} / 7${trialText}`,
   });
 }
 
@@ -64,7 +64,7 @@ export function openWorldPauseModal(
     <h2>暂歇 · 归序者</h2>
     <p class="muted">当前进度会随时写入浏览器本地存档。再次点击画面可重新锁定鼠标。</p>
     <div class="notice-grid">
-      <div class="notice-item"><b>进度</b><span>主线阶段 ${view.questStage} / 4 · 金币 ${view.gold} · 已解机关 ${view.solvedPuzzles} / 3 · 手稿 ${view.readDocs} 篇 · Codex ${view.unlockedCodex} 条</span></div>
+      <div class="notice-item"><b>进度</b><span>主线阶段 ${view.questStage} / 4 · 金币 ${view.gold} · 已解机关 ${view.solvedPuzzles} / 7 · 手稿 ${view.readDocs} 篇 · Codex ${view.unlockedCodex} 条</span></div>
     </div>
     <div class="action-row">
       <button class="btn primary" id="pause-resume">继续探索</button>

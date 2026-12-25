@@ -21,7 +21,11 @@ export type InteractableKind =
   | 'locks'
   | 'library'
   | 'beacon'
-  | 'arena';
+  | 'arena'
+  | 'index'
+  | 'eagle'
+  | 'puppet'
+  | 'oracle';
 
 export interface InteractableDef {
   id: string;
@@ -179,6 +183,42 @@ export const DEFAULT_WORLD_LAYOUT: WorldLayoutDef = {
       prompt: '进入鉴律场',
       offset: { x: 0, z: -4 },
       radius: 3.6,
+    },
+    {
+      id: 'abbey.index',
+      poiId: 'abbey',
+      kind: 'index',
+      label: '大索引书库',
+      prompt: '进入大索引书库 · 索引之律',
+      offset: { x: 8, z: 0 },
+      radius: 2.4,
+    },
+    {
+      id: 'abbey.oracle',
+      poiId: 'abbey',
+      kind: 'oracle',
+      label: '多舌圣堂侧堂',
+      prompt: '进入多舌圣堂 · 回声神谕',
+      offset: { x: 0, z: 7 },
+      radius: 2.4,
+    },
+    {
+      id: 'beacon.eagle',
+      poiId: 'beacon',
+      kind: 'eagle',
+      label: '观星台',
+      prompt: '观星台 · 训鹰辨药',
+      offset: { x: 4, z: 3 },
+      radius: 2.4,
+    },
+    {
+      id: 'arena.puppet',
+      poiId: 'arena',
+      kind: 'puppet',
+      label: '习律傀儡试炼',
+      prompt: '习律傀儡 · 奖励塑形',
+      offset: { x: 5, z: 1 },
+      radius: 2.4,
     },
   ],
 };

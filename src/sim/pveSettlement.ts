@@ -117,6 +117,9 @@ export function settleEncounterVictory(
   } else if (ctx.kind === 'patrol') {
     rewardGold = 25;
     rewardBandages = 1;
+  } else if (ctx.kind === 'bounty') {
+    rewardGold = 80;
+    rewardBandages = 3;
   } else {
     progress.flags.campCleared = true;
     progress.flags.token = true;

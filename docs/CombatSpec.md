@@ -243,28 +243,26 @@ interface ParryDef {
 - `src/data/commonActions.ts`：破防/闪避动作、默认弹反参数。
 - `src/data/weapons/longsword.ts`、`maceShield.ts`、`spear.ts`、`axe.ts`、`crossbow.ts`：四套玩家基础招式 + 敌人专属手弩；`weapons/variants.ts` 派生 T2–T4 分档武器。
 - `src/data/armor.ts`、`rulesets.ts`、`gear.ts`、`perks.ts`：护甲乘数、规则集、装备/Perk 内容数据；解锁、熟练度、耐久与配装规则位于 `src/sim/progression.ts`。
-- `src/sim/pveEncounters.ts`、`pveEncounterBuilder.ts`、`pveSettlement.ts`、`economy.ts`、`patrol.ts`：营地/试炼/巡逻遭遇定义与精英词缀、纯遭遇构建、跨波继承/奖励/精英战利品/失败回档、绷带补给规则与巡逻状态机；客户端只负责事件适配与表现。
+- `src/sim/pveEncounters.ts`、`pveEncounterBuilder.ts`、`pveSettlement.ts`、`economy.ts`、`patrol.ts`、`worldClock.ts`：营地/试炼/巡逻轮换/悬赏遭遇定义与精英词缀、纯遭遇构建、跨波继承/奖励/精英战利品/失败回档、绷带补给、昼夜/天气时钟与巡逻状态机；客户端只负责事件适配与表现。
 - `src/data/validate.ts`：内容静态校验。
 - `src/sim/combatSim.ts`：固定 tick 模拟核心（输入缓冲、动作、弹反、格挡、破防、闪避、连招、流血、同时结算、回合结束）。
 - `src/client/combatSession.ts`：本地固定步长战斗循环与 HUD/威胁/回合结束适配，供 `worldMode.ts` 与 `arenaMode.ts` 的训练/在线战斗共用。
-- `src/client/encounterUI.ts`、`worldUI.ts`、`arenaTrainingUI.ts`、`arenaOnlineUI.ts`、`arenaHubUI.ts`、`loreUI.ts`、`mapUI.ts`、`noticeUI.ts`、`logicPuzzleUI.ts`、`deadlockPuzzleUI.ts`、`beaconPuzzleUI.ts`：世界/遭遇弹窗与 HUD、训练面板与统计、在线结算/连接中断弹窗与 HUD、任务/手稿/地图与知识机关视图。
+- `src/client/encounterUI.ts`、`worldUI.ts`、`arenaTrainingUI.ts`、`arenaOnlineUI.ts`、`arenaHubUI.ts`、`loreUI.ts`、`mapUI.ts`、`noticeUI.ts`、`logicPuzzleUI.ts`、`deadlockPuzzleUI.ts`、`beaconPuzzleUI.ts`、`sevenLawsUI.ts`、`worldAtmosphere.ts`、`lawLandmarks.ts`：世界/遭遇弹窗与 HUD、训练面板与统计、在线结算/连接中断弹窗与 HUD、任务/手稿/地图、七律机关与世界氛围/地标视图。
 - `src/client/worldEncounter.ts`、`worldEncounterResult.ts`、`arenaTrainingMode.ts`、`arenaOnlineMode.ts`、`arenaOnlineTransport.ts`、`arenaStage.ts`：PVE 遭遇、训练场与在线对局编排/传输快照模块；`worldMode.ts` 与 `arenaMode.ts` 只保留探索/hub 编排。
 - `src/client/save.ts`、`src/online/protocol.ts`、`server/server.ts`：v2 存档信封与迁移、在线协议判别联合与运行时校验、权威房间循环。
-- `tests/combat.test.ts`（20 项）、`tests/gear.test.ts`（9 项）、`tests/pveProfile.test.ts`（3 项）、`tests/progression.test.ts`（3 项）、`tests/pveSettlement.test.ts`（6 项）、`tests/pveEncounterBuilder.test.ts`（6 项）、`tests/economy.test.ts`（2 项）、`tests/save.test.ts`（5 项）、`tests/server.test.ts`（4 项）与 `tests/architecture.test.ts`（4 项）：覆盖既有战斗规则、内容校验（含长枪/战斧/手弩招式）、装备/成长机制、巡逻状态机、遭遇与 AI 配置、精英词缀、波次 carry/奖励/失败回档、绷带补给、存档迁移、在线协议/流派/房间、分层依赖、运行时 `any` 卫生与文件行数预算。
+- `tests/combat.test.ts`（20 项）、`tests/gear.test.ts`（9 项）、`tests/pveProfile.test.ts`（3 项）、`tests/progression.test.ts`（3 项）、`tests/pveSettlement.test.ts`（7 项）、`tests/pveEncounterBuilder.test.ts`（8 项）、`tests/sevenLaws.test.ts`（5 项）、`tests/worldClock.test.ts`（4 项）、`tests/economy.test.ts`（2 项）、`tests/save.test.ts`（5 项）、`tests/server.test.ts`（4 项）与 `tests/architecture.test.ts`（4 项）：覆盖既有战斗规则、内容校验（含长枪/战斧/手弩招式）、装备/成长机制、巡逻状态机与轮换、遭遇与 AI 配置、精英词缀、悬赏构建、波次 carry/奖励/失败回档、七律四机关、昼夜/天气、绷带补给、存档迁移、在线协议/流派/房间、分层依赖、运行时 `any` 卫生与文件行数预算。
 
 运行命令：
 
 ```text
 npm run typecheck
 npm test
+npm run smoke
 ```
 
-当前结果：TypeScript 严格类型检查通过；全量 78/78 测试通过；`npm run check` 可一次完成类型检查、测试与构建。
+当前结果：TypeScript 严格类型检查通过；全量 90/90 测试通过；`npm run check` 可一次完成类型检查、测试与构建；`npm run smoke` 可自动校验模板并跑真实 UI/战斗/在线/结算流程。
 
-## 9. 尚未实现（后续里程碑）
+## 9. Demo v1.0 与 Post-MVP 边界
 
-- 陪练 AI / PVE 敌人输入控制器（输出相同 `InputCommand`）。
-- Mini-GAS Perk/装备词条/耐久/更多状态 Effect。
-- 在线预测/校正、30Hz 输入/快照协议与回放。
-- 3D 程序化骑士、姿态时间轴、刀光/粒子/镜头 Cue 消费。
-- 动作时间轴编辑器、PIE、训练场 UI。
+- Demo v1.0 已覆盖：陪练 AI/PVE 输入控制器、四套基础武器与 T2–T4 变体、熟练度/Perk/护甲耐久/绷带、3D 程序化骑士与特效、在线 1v1 四流派协议、可视化编辑器与 PIE、七律完整交互机关、昼夜/天气、PVE 悬赏与经济补给。
+- 文档中 P3/P4 明确排除在 Demo v1.0 之外：2v2/锦标赛/外观声望、观战/回放、坐骑/犯罪/第二区域、4v4、共享大世界等。详见 `docs/DemoCompletionPlan.md`。

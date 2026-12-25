@@ -142,11 +142,13 @@ export function combatantStatus(c: CombatantState, sim: CombatSim, isLocal = fal
 export function enemyCardInfo(
   c: CombatantState,
   sim: CombatSim,
-  opts: { name: string; target?: boolean; hpText?: string },
+  opts: { name: string; target?: boolean; hpText?: string; affix?: string; affixDesc?: string },
 ): CombatantCardInfo {
   return {
     id: c.id,
     name: opts.name,
+    affix: opts.affix,
+    affixDesc: opts.affixDesc,
     hp: c.hp,
     maxHp: c.maxHp,
     stamina: c.stamina,

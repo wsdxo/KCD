@@ -71,6 +71,7 @@ export function resolveEncounterResult(
 
   const wasTrial = state.kind === 'trial';
   const wasPatrol = state.kind === 'patrol';
+  const wasBounty = state.kind === 'bounty';
   if (result === 'win') {
     const settlement = settleEncounterVictory(progress, {
       kind: state.kind,
@@ -81,14 +82,14 @@ export function resolveEncounterResult(
       eliteAffixes: state.eliteAffixes,
       totals,
     });
-    if (!wasTrial && !wasPatrol) host.syncQuestProgress();
+    if (!wasTrial && !wasPatrol && !wasBounty) host.syncQuestProgress();
     const masteryLine = `熟练度：${WEAPON_FAMILY_LABEL[settlement.mastery.family]} +${settlement.mastery.xp} XP → Lv${settlement.mastery.level}${settlement.mastery.leveled ? '（升级！）' : ''}`;
     const durLine =
       settlement.armorMax > 0
         ? `护甲耐久：${settlement.armorNow} / ${settlement.armorMax}${settlement.armorNow <= 0 ? '（已损坏，请回军械架修理）' : ''}`
         : '';
     if (wasPatrol) host.resetPatrolState(20);
-    else placeOutsideCamp(host);
+    else if (!wasBounty) placeOutsideCamp(host);
     const pose = host.getPlayerPose();
     host.settlePlayer(pose.pos, pose.facing);
     host.getPlayerModel().setVisible(true);

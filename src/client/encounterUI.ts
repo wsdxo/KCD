@@ -1,6 +1,6 @@
 import type { UI } from './ui.ts';
 
-export type EncounterResultKind = 'camp' | 'trial' | 'patrol';
+export type EncounterResultKind = 'camp' | 'trial' | 'patrol' | 'bounty';
 
 export interface CampTrialView {
   kitName: string;
@@ -164,6 +164,19 @@ export function openVictoryRewardModal(
     <p class="muted">可以继续更换武器/护甲后再挑战；T4 七印装备需要先进入旧竞技场（鉴律场）解锁。</p>
     <div class="action-row"><button class="btn primary" id="reward-ok">离开试炼</button></div>
   `
+      : view.kind === 'bounty'
+        ? `
+    <div class="kicker">BOUNTY COMPLETE</div>
+    <h2>悬赏完成</h2>
+    <p>流亡队长的旗帜倒下，铁壁盾卫的阵线也随之崩解。你从队长身上取下悬赏凭证。</p>
+    <div class="notice-grid">
+      <div class="notice-item done"><b>悬赏奖励：80 金币 + 3 绷带</b><span>当前金币：${view.gold} · 绷带：${view.bandages}</span></div>
+      ${eliteNotice}
+      <div class="notice-item"><b>${view.masteryLine}</b><span>${view.durLine || '当前护甲无耐久损耗'}</span></div>
+    </div>
+    <p class="muted">悬赏可在灰栎村告示板反复接取；每次胜利都会消耗护甲耐久并提升熟练度。</p>
+    <div class="action-row"><button class="btn primary" id="reward-ok">领取悬赏</button></div>
+  `
       : view.kind === 'patrol'
         ? `
     <div class="kicker">PATROL DEFEATED</div>
@@ -210,6 +223,14 @@ export function openDefeatModal(
     <h2>试炼中止</h2>
     <p>视野被盐雾与血色吞没……试炼不消耗金币与已解锁装备。</p>
     <p class="muted">你在边陲的进度已保留，并回到村口锚点。可先去军械架调整武器或护甲，再回营地再次挑战试炼。</p>
+    <div class="action-row"><button class="btn primary" id="respawn-ok">在篝火旁醒来</button></div>
+  `
+      : kind === 'bounty'
+        ? `
+    <div class="kicker">BOUNTY FAILED</div>
+    <h2>悬赏失败</h2>
+    <p>流亡队长的斧刃压过了你。悬赏凭证仍留在告示板上，失败不扣除金币或补给。</p>
+    <p class="muted">你在边陲的进度已保留，并回到村口锚点。调整装备、补充绷带后，可回告示板再次接取悬赏。</p>
     <div class="action-row"><button class="btn primary" id="respawn-ok">在篝火旁醒来</button></div>
   `
       : kind === 'patrol'

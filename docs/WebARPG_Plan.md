@@ -1,9 +1,9 @@
-# Web ARPG Demo 规划文档（v0.5 · 已落地 MVP）
+# Web ARPG Demo 规划文档（v1.0 · 已落地 Demo v1.0）
 
-> 日期：2026-12-23
+> 日期：2026-12-25
 > 工作区：`E:\GameDev\KCD`
-> 状态：MVP 已落地并可试玩——60Hz 战斗核心、程序化 3D 开放世界与角色演出、PVE 营地遭遇、训练场与陪练 AI、在线 1v1 服务器（匹配/房间码/五局三胜/重赛）、三个知识机关与双层手稿/Codex，以及 React + Three.js 可视化编辑器（World / Combat / Lore / Puzzles / Assets，校验、撤销、导入导出、保存覆盖与 PIE）。运行方式、操作与试玩流程见根目录 `README.md`。
-> 说明：本文件记录玩法方向、技术方案、Post-MVP 规划、防重构架构、参考项目、UE 源码参考位置与可视化编辑器规划；战斗实现细节见 `docs/CombatSpec.md`，世界观与 CS 知识玩法见 `docs/WorldLore_CS.md`。文中的 M0–M8/Post-MVP 条目属于后续演进规划，实际交付范围与已知限制以 `README.md` 为准。
+> 状态：Demo v1.0 已落地并可试玩——60Hz 战斗核心、程序化 3D 开放世界与角色演出、昼夜/天气、PVE 营地/试炼/巡逻轮换/悬赏与精英词缀、训练场与陪练 AI、在线 1v1 四流派服务器（匹配/房间码/五局三胜/重赛）、完整七律知识机关、经济补给与双层手稿/Codex，以及 React + Three.js 可视化编辑器（World / Combat / Lore / Puzzles / Assets，校验、撤销、导入导出、保存覆盖与 PIE）。运行方式、操作与试玩流程见根目录 `README.md`。
+> 说明：本文件记录玩法方向、技术方案、Post-MVP 规划、防重构架构、参考项目、UE 源码参考位置与可视化编辑器规划；战斗实现细节见 `docs/CombatSpec.md`，世界观与 CS 知识玩法见 `docs/WorldLore_CS.md`。当前 Demo v1.0 的纳入/排除范围与验收记录见 `docs/DemoCompletionPlan.md`；P3/P4 仍属于上线后演进规划。
 
 ## 1. 项目目标
 

@@ -125,7 +125,7 @@ function main(): void {
   const refreshTitle = (): void => {
     const saved = store.load();
     let meta = saved
-      ? `存档：主线阶段 ${saved.questStage} / 4 · 金币 ${saved.gold} · 已解机关 ${saved.lore.solvedPuzzles.length} / 3 · 手稿 ${saved.lore.readDocs.length} 篇${saved.stats.trialsWon > 0 ? ` · 营地试炼 ${saved.stats.trialsWon} 次` : ''}`
+      ? `存档：主线阶段 ${saved.questStage} / 4 · 金币 ${saved.gold} · 已解机关 ${saved.lore.solvedPuzzles.length} / 7 · 手稿 ${saved.lore.readDocs.length} 篇${saved.stats.trialsWon > 0 ? ` · 营地试炼 ${saved.stats.trialsWon} 次` : ''}`
       : '尚无存档 · 点击「开始旅程」进入边陲';
     if (isFromEditor()) meta += '\n已载入编辑器覆盖内容（?fromEditor）。';
     ui.showTitle(meta);
