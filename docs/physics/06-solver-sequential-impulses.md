@@ -1,75 +1,445 @@
-# 06 · 序列冲量、有效质量与软偏置
+# 第 6 章 接触求解（一）：冲量、有效质量与顺序冲量
 
-## 接触速度约束
+> **本章目标**
+> 从最简单的两个球碰撞出发，推导三维转动刚体的接触冲量公式；理解有效质量、单边约束、恢复系数、warm starting、软偏置与 relax；能完整看懂 `solverScalar.ts` 的 `prepareManifold`、`applyWarmStart` 和 `solveManifold`。
+>
+> **先修知识**
+> 第 1 章点积/叉积，第 2 章质量、惯量、冲量，第 5 章接触法线与 `separation`。
+>
+> **对应源码**
+> `src/sim/physics3d/solver.ts`、`solverScalar.ts`、`world.ts::step`
 
-设 A、B 质心到接触点为 `rA`、`rB`，法线 `n` 从 A 指向 B。接触点相对速度：
+## 6.1 碰撞检测之后还缺什么
+
+窄相已经告诉我们：“A 和 B 在点 `P` 接触，法线 `n` 从 A 指向 B，穿透深度是 `0.02 m`。”但这只是几何事实，不是运动结果。
+
+如果此时 A 正以 `2 m/s` 朝 B 运动，B 静止，那么下一帧它们还会继续互相穿进去。求解器的任务就是修改两者的速度，使接触满足规则：
+
+- 不能继续往对方里面钻；
+- 如果恢复系数大于 0，要按比例反弹；
+- 如果两个物体只是轻轻贴着，不要因为数值误差一直抖；
+- 如果有摩擦，切向也不能随便滑；
+- 多个物体同时接触时，修改一个接触不能把另一个接触弄坏。
+
+本章先解决“法向不穿透 + 反弹”，第 7 章再加上摩擦、堆叠和睡眠。
+
+## 6.2 一维碰撞：先把最简单的例子算清楚
+
+假设两个球只能沿 X 轴运动：
 
 ```text
-v_rel = (vB + ωB × rB) - (vA + ωA × rA)
-vn    = dot(v_rel, n)
+A：质量 1 kg，速度 vA = +2 m/s
+B：质量 1 kg，速度 vB = 0 m/s
+法线 n 从 A 指向 B，即 n = (+1, 0, 0)
+恢复系数 e = 0（完全非弹性，不反弹）
 ```
 
-`vn < 0` 表示接近；约束目标为 `vn >= 0`（非穿透）。沿 `n` 施加冲量 `λn` 时，B 受 `+λn n`，A 受 `-λn n`，速度变化为：
+沿法线的相对速度是：
 
 ```text
-Δv_rel = K * λn * n
+v_rel = vB - vA = 0 - 2 = -2 m/s
+```
+
+负号表示两者正在接近。
+
+假设碰撞给 B 施加一个沿 `+n` 的冲量 `J`，那么 A 受到反方向的冲量 `-J`。碰撞后的速度是：
+
+```text
+vA' = vA - J / mA = 2 - J
+vB' = vB + J / mB = 0 + J
+```
+
+因为 `e = 0`，碰撞后两者应该具有相同的法向速度，也就是相对速度为 0：
+
+```text
+vB' - vA' = 0
+J - (2 - J) = 0
+2J = 2
+J = 1 N·s
+```
+
+所以碰撞后：
+
+```text
+vA' = 1 m/s
+vB' = 1 m/s
+```
+
+检查动量：碰撞前 `1×2 + 1×0 = 2`，碰撞后 `1×1 + 1×1 = 2`，守恒。
+
+如果恢复系数 `e = 1`（完全弹性），碰撞后相对速度应该是原来的相反数：
+
+```text
+target = -e × v_rel = -1 × (-2) = +2 m/s
+```
+
+于是：
+
+```text
+(vB' - vA') = 2
+(J) - (2 - J) = 2
+2J = 4
+J = 2 N·s
+```
+
+结果是 A 停住，B 以 `2 m/s` 前进。动量仍然是 2，动能也守恒。
+
+把上面的代数整理成通用形式：
+
+```text
 K = 1/mA + 1/mB
-    + dot(rA × n, I_A^-1 (rA × n))
-    + dot(rB × n, I_B^-1 (rB × n))
+J = (target - v_rel) / K
 ```
 
-`K` 的角项来自 `Δω = I^-1(r × P)` 与接触点速度 `Δω × r` 的点积，使用三向量混合积恒等式化简成 `dot(t, I^-1 t)`，`t = r × n`。
+这里 `K` 是“逆有效质量”。当 `mA = mB = 1` 时，`K = 2`，所以 `J = (0 - (-2))/2 = 1`，与手算一致。
 
-若希望接触后相对法向速度为 `target`（0 或恢复速度），则：
+## 6.3 三维刚体的接触点速度
+
+现实中的物体不是只能沿 X 轴平移。接触点 `P` 的速度由质心平动和绕质心转动共同组成。
+
+设 A、B 的质心到接触点的向量分别为 `rA`、`rB`。由第 1 章的 `v_point = v_center + ω × r`：
 
 ```text
-λn = (target - vn) / K
+vA_P = vA + ωA × rA
+vB_P = vB + ωB × rB
 ```
 
-单边约束只允许推力：累加冲量夹紧为 `λn_total = max(0, λn_total + Δλn)`，实际施加差值 `Δλn = λn_total_new - λn_total_old`。对 `e` 恢复系数，`target = -e * vn_initial` 仅在 `vn_initial < -restitutionThreshold` 时启用，否则为 0，避免静置微小弹跳。
-
-**守恒说明**：A、B 受到等大反向的线冲量，线动量守恒；`r × P` 的角冲量也等大反向，角动量守恒。`e=1` 时能量不变，`0<=e<1` 时能量耗散。
-
-## 当前求解器结构（Soft Step 初始实现）
-
-`world.step` 每个 tick 先生成一次流形，然后执行 `substepCount`（默认 4）个子步：
+接触点相对速度是：
 
 ```text
-for sub in 0..3:
-  integrateVelocities(h)
-  if sub == 0: applyWarmStart()
-  repeat solverIterations: solveManifold(withBias = true)
-  integratePositions(h)
-  repeat solverIterations: solveManifold(withBias = false)
+v_rel = vB_P - vA_P
+      = (vB + ωB × rB) - (vA + ωA × rA)
 ```
 
-`withBias=true` 时，法向目标速度：
+沿法线的相对速度是：
+
+```text
+vn = dot(v_rel, n)
+```
+
+`vn < 0` 表示 B 相对 A 正在沿 `-n` 方向靠近，也就是两者在互相钻入；`vn > 0` 表示正在分开；`vn ≈ 0` 表示正好贴合。
+
+> **停下来想一想**
+> 为什么不用质心速度直接相减？因为一个旋转的球，质心速度为 0，但朝向对方的那一侧可能正以很高的速度撞上去。如果忽略 `ω × r`，旋转体就会“粘住”或穿透。
+
+## 6.4 有效质量：为什么转速会分走一部分冲量
+
+现在沿法线 `n` 给 B 施加冲量 `J×n`，给 A 施加 `-J×n`。我们想知道：接触点的法向相对速度会因此改变多少？
+
+### 6.4.1 线速度变化
+
+```text
+ΔvB = +J × n / mB
+ΔvA = -J × n / mA
+```
+
+两者对相对速度的贡献是：
+
+```text
+Δv_rel_linear = J × (1/mA + 1/mB) × n
+```
+
+所以线速度部分的逆有效质量是 `1/mA + 1/mB`。
+
+### 6.4.2 角速度变化
+
+对 B 来说，冲量作用在 `rB` 处，产生角冲量 `rB × (J×n)`：
+
+```text
+ΔωB = IB⁻¹ × (rB × (J×n)) = J × IB⁻¹ × (rB × n)
+```
+
+对 A 来说，冲量方向相反，且 `rA` 从 A 的质心指向接触点：
+
+```text
+ΔωA = -J × IA⁻¹ × (rA × n)
+```
+
+角速度变化又会改变接触点的速度：
+
+```text
+ΔvB_P_rot = ΔωB × rB
+ΔvA_P_rot = ΔωA × rA
+```
+
+把它们投影到法线 `n` 上，会得到：
+
+```text
+dot(ΔvB_P_rot - ΔvA_P_rot, n)
+  = J × [ dot(rB × n, IB⁻¹ (rB × n))
+        + dot(rA × n, IA⁻¹ (rA × n)) ]
+```
+
+这里用到了混合积恒等式 `(ω × r)·n = ω·(r × n)`，把叉积从速度项移到了角速度项上。
+
+### 6.4.3 合在一起
+
+总相对速度变化：
+
+```text
+vn' = vn + K × J
+```
+
+其中：
+
+```text
+K = 1/mA + 1/mB
+  + dot(rA × n, IA⁻¹ (rA × n))
+  + dot(rB × n, IB⁻¹ (rB × n))
+```
+
+`K` 的单位是 `1/kg`，它描述“沿这根法线施加 1 N·s 冲量，接触点法向速度能改变多少”。`K` 越大，接触点越容易被推动；`1/K` 叫**有效质量**。
+
+令碰撞后的目标法向速度为 `target`：
+
+```text
+vn' = vn + K × J = target
+J = (target - vn) / K
+```
+
+这就是整个接触求解器最核心的一行。
+
+### 6.4.4 转动项什么时候重要
+
+如果接触点正好通过两个物体的质心，`rA × n` 和 `rB × n` 可能接近 0，转动项很小，公式退化成第 6.2 节的一维公式。
+
+但如果冲量偏离质心，转动项会让 `K` 变大，同样大的冲量分一部分去让物体旋转，于是接触点的法向速度变化变小。这就是“撞在箱子角上，箱子会转；撞在中心，箱子只平移”的数学原因。
+
+举一个数例：`mA = mB = 1`，`rA × n = 1`，`IA = 1`，`rB = 0`。则：
+
+```text
+K = 1 + 1 + 1 = 3
+```
+
+若 `v_rel = -2`、`e = 0`，则：
+
+```text
+J = (0 - (-2)) / 3 = 2/3 N·s
+```
+
+如果接触点通过质心，`K = 2`，`J = 1`。转动项把冲量从 1 降到了 0.667，因为一部分冲量变成了转动动能。
+
+## 6.5 冲量施加到刚体上
+
+求出 `J` 后，施加方式是：
+
+```text
+A 的线速度 -= (J × n) × invMassA
+B 的线速度 += (J × n) × invMassB
+
+A 的角速度 += IA⁻¹ × (rA × (-J × n))
+B 的角速度 += IB⁻¹ × (rB × (+J × n))
+```
+
+当前标量求解器 `applyImpulseScalar` 把线速度和角速度都展开成标量分量，并用四元数把 `r × n` 转到本地、乘 `invInertiaLocal`、再转回世界。`invMass = 0` 的静态体直接跳过，不会改变速度。
+
+`K` 的转动项也在 `prepareManifold` 中只算一次：对每个接触点，预先算好 `rA、rB`、法向和两个切向的 `normalMass = 1/K`。求解循环里不再重复做四元数旋转和叉积，只需要乘 `normalMass`。
+
+## 6.6 接触只能推，不能拉：单边约束
+
+物理接触有一个方向性：两个物体可以互相推，但不能互相黏住。因此法向冲量必须非负：
+
+```text
+J >= 0
+```
+
+求解器不是在每次迭代里直接把“本次增量”夹到非负，而是维护**累积冲量**：
+
+```text
+旧累积冲量 = λ_old
+候选新累积 = λ_old + Δλ
+新累积     = max(0, 候选新累积)
+本次实际施加 = 新累积 - λ_old
+```
+
+为什么要夹累积量？假设某一轮求出一个过大的正冲量，下一轮发现推多了，需要减小。如果只允许正的增量，就无法把之前的冲量收回来；夹累积量后，下一轮可以少施加甚至施加反方向，直到累积值落回可行范围。
+
+这就是单边约束的“累积夹紧”技巧。它保证了法向冲量始终非负，同时允许迭代修正之前的过度修正。
+
+## 6.7 恢复系数与反弹阈值
+
+如果希望物体碰撞后以 `e` 倍的法向速度反弹，目标法向速度是：
+
+```text
+target = -e × vn_initial
+```
+
+注意使用的是**接触刚生成时的初始法向速度**，不是每次迭代时的当前值。当前 `world.ts` 在收集流形时就算好每个接触点的 `restitutionBias`：
+
+```text
+如果 vn < -restitutionThreshold 且 rest > 0：
+    restitutionBias = -rest × vn
+否则：
+    restitutionBias = 0
+```
+
+默认阈值 `restitutionThreshold = 0.8 m/s`。低于这个速度时直接把恢复系数当作 0，否则两个刚接触的球会以极小的速度来回弹，永远睡不着。
+
+`rest` 取自两个物体恢复系数的较大值。这样只要其中一个物体有弹性（例如球撞静态平面），碰撞就会体现出来。
+
+### 6.7.1 推测接触的偏置
+
+如果启用了正 `speculativeMargin`，窄相会提前返回还有一点间隙的接触。此时 `separation > 0`，`restitutionBias` 设为：
+
+```text
+restitutionBias = -separation / dt
+```
+
+它的含义是：在剩下的时间内，至少要有多大的相对速度才能刚好在接触时停下？这相当于提前刹车，而不是等穿透了再推出来。当前默认 `speculativeMargin = 0`，所以这条路径默认不会触发，但代码已经为实验性推测接触留好了接口。
+
+## 6.8 穿透修正：软偏置、slop 与 relax
+
+碰撞检测总会有穿透，因为时间被离散化了。物体在最后一个子步移动后可能已经进入对方几毫米。我们需要在修正位置的同时不产生能量爆炸。
+
+### 6.8.1 穿透量与 slop
+
+`prepareManifold` 对每个接触点计算：
 
 ```text
 penetration = max(0, -separation - penetrationSlop)
-softBias    = baumgarteBeta * penetration / h
-target      = max(restitutionBias, softBias)
 ```
 
-`withBias=false`（relax）时 `target = restitutionBias`，用于消除穿透修正产生的多余分离速度，同时保留弹性反弹。
+默认 `penetrationSlop = 0.005 m`。小于 5 毫米的穿透直接忽略，允许物体保持一点点重叠。为什么？因为浮点噪声、法线微调、接触点变化都会让 `separation` 在 0 附近跳动；如果追求“每一点精确为 0”，求解器会一直和数值噪声打架，表现为抖动。
 
-与架构基线相比，当前实现是“可工作初版”：`solverIterations` 默认 4，`substepCount=4`，`baumgarteBeta=0.2`，`penetrationSlop=0.005`，`restitutionThreshold=0.8`。P7 会按基准对比 Box2D v3 的软约束频率/阻尼参数化，并用更接近 Soft Step 的块求解/relax 方案替代偏置参数。
+### 6.8.2 软偏置
 
-## Warm Starting
+对超过 slop 的穿透，计算一个目标分离速度：
 
-接触点按 `featureId` 拷贝上一 tick 的 `normalImpulse/tangentImpulse1/tangentImpulse2`；下一 tick 第一个子步开始前一次性施加。这样静置堆叠无需每 tick 从零建立支撑力，能显著降低残差。当前对 box-box 使用参考面局部象限生成稳定 featureId；其他形状使用固定 featureId。
+```text
+softBias = baumgarteBeta × penetration / h
+```
 
-## PGS 与收敛
+默认 `baumgarteBeta = 0.2`，`h` 是子步时间。这个值的意思是：在 `beta` 比例下，用一个子步把穿透速度修正一部分，而不是“一帧全部推开”。比例越大恢复越快，但容易弹跳；越小越软，但可能出现轻微下沉。
 
-顺序冲量等价于带投影的 Gauss-Seidel（PGS）：每次处理一个约束，把当前速度拉回可行域，其他约束被扰动后在后续迭代修正。它不保证有限迭代下的精确 LCP 解，但对游戏场景以固定迭代数换取可预测成本。当前 `solverIterations=4` 是通过四箱堆叠测试选出的；增加迭代可减小残差/漂移，但增加 CPU 成本（P7 基准会记录）。
+求解器使用：
 
-## 代码映射与测试
+```text
+bias = max(restitutionBias, softBias)   （带偏置阶段）
+bias = restitutionBias                  （relax 阶段）
+```
 
-- 实现：`src/sim/physics3d/solver.ts`、`world.ts::step`。
-- 测试：`tests/physicsWorld.test.ts`（自由落体、弹性球、四箱堆叠、确定性）、`tests/physicsGeometry.test.ts`（流形）。
-- 常见坑：法向冲量增量直接夹紧而不是夹紧累积量；忽略角项导致旋转体“粘住”；relax 把恢复系数产生的反弹速度也消掉；两个方向摩擦分别夹紧而不是摩擦锥；接触点顺序不稳定导致 warm start 注入错误力矩。
+也就是说，如果既有反弹又有穿透修正，取两者中更大的目标分离速度；位置修正不会压过正常反弹。不带偏置的 relax 阶段只保留恢复系数，把前面位置修正产生的多余分离速度消掉。
 
-## P4 战斗冲量补充
+### 6.8.3 为什么需要 relax
 
-战斗层的普通命中、格挡与破防不直接改坐标：`pushback` 先转为冲量 `pushback × 450 × attackWeightFactor`，再除以防守者 `effectiveMass` 得到水平初速度，写入 `slideVelocities`。每 tick 以 0.82 衰减并通过 `moveWithObstacles` 位移（可被道具阻挡），因此轻甲退得更远、重甲更稳；`finisher` 击飞仍走独立的垂直弹道与空中状态，不叠加地面滑动。
-- 参考：[Catto GDC 2005](https://box2d.org/files/ErinCatto_IterativeDynamics_GDC2005.pdf)、[GDC 2009](https://box2d.org/files/ErinCatto_ModelingAndSolvingConstraints_GDC2009.pdf)、[Allen Chou](https://allenchou.net/2013/12/game-physics-constraints-sequential-impulse)。
+位置修正把“要分开”写进速度，可能会让一个本来静止的箱子获得一点向上的速度。如果不清理，这个速度会在下一 tick 变成抖动或微小弹跳。
+
+relax 阶段以 `withBias = false` 再求解一遍，目标只有 `restitutionBias`（静置时为 0）。它把位置修正造成的额外速度拉回到符合恢复系数的水平。代价是多一倍求解迭代，但换来了稳定的静置接触。
+
+## 6.9 顺序冲量：逐个解决，反复几轮
+
+### 6.9.1 为什么不能“一次算完”
+
+一个盒子有 4 个接触点，四个箱子叠在一起有十几个接触点。给第一个接触点施加冲量，会改变整个物体的线速度和角速度，于是第二个接触点的相对速度也变了；改第二个又会影响第一个。
+
+把所有接触写成一个巨大的线性系统一次性求解当然可以，但实现复杂、成本高、分辨率变化时难调。游戏引擎更常用**顺序冲量**，也叫投影高斯-赛德尔（PGS）：
+
+```text
+for iter in 0..iterations-1:
+  for manifold in sortedManifolds:
+    for point in manifold.points:
+      计算当前法向速度 vn
+      J = (bias - vn) × normalMass
+      累积夹紧法向冲量并施加
+      计算切向冲量并施加（第 7 章）
+```
+
+每次只解决一个接触，对它的冲量做投影，使其满足单边/摩擦约束；它扰动了其他接触，但后面的迭代会再修正。经过几轮，误差会缩小。
+
+项目的默认 `solverIterations = 4`。每轮都要遍历所有接触，所以迭代次数是“稳定性 vs CPU”的直接旋钮。
+
+### 6.9.2 当前 tick 内的完整顺序
+
+```text
+收集接触流形（每 tick 一次）
+准备 rA/rB、normalMass、softBias
+
+for sub in 0..3:
+    速度 += 重力×h，乘阻尼
+    if sub == 0 且 warmStarting:
+        施加上一 tick 的累积冲量
+    repeat 4:
+        带偏置求解所有接触点
+    位置 += 速度×h，姿态积分
+    repeat 4:
+        无偏置 relax 求解所有接触点
+```
+
+注意 `prepareManifold` 每个 tick 只调用一次，但传入的 `h` 是子步时间。所有子步的 `softBias` 使用同一个 `h`，因此不会因为 tick 内子步数改变而改变偏置尺度。
+
+### 6.9.3 为什么需要 warm starting
+
+刚体静置时，重力每个子步都试图把它往下拉。如果没有 warm starting，求解器每个 tick 都要从 0 开始重新建立支撑冲量，迭代次数有限时就会留下残余下沉和抖动。
+
+Warm starting 保存上一 tick 每个 `featureId` 接触点的 `normalImpulse`、`tangentImpulse1`、`tangentImpulse2`，下一 tick 第一个子步开始前先施加它们。由于上一帧的支撑冲量已经非常接近这一帧所需的值，4 次迭代只需要做小幅修正。
+
+实现上，`saveContactCache` 把每个流形的接触点按 `featureId` 存入 `Map`；`collectManifolds` 新建流形时查找同一个 `featureId` 的旧冲量，写入新接触点。第一子步的 `applyWarmStart` 再把这些累积冲量施加到刚体上。
+
+### 6.9.4 迭代顺序与确定性
+
+接触流形按 pair key 排序，流形内接触点按 `featureId` 排序，所以每个 tick 的求解顺序完全固定。顺序冲量的结果会受求解顺序影响（先处理的接触会先改变速度），因此**排序不是可选优化，而是确定性的一部分**。
+
+## 6.10 求解器中的数值保护
+
+`solverScalar.ts` 里还有一些不显眼但必要的保护：
+
+- `kn > 1e-12 ? 1/kn : 0`：如果两个物体都不可动（静态-静态），有效质量为零，跳过求解；
+- `clampDisk` 在摩擦半径接近 0 时直接归零；
+- `applyImpulseScalar` 遇到 `invMass = 0` 直接返回；
+- 法线/切线基的辅助轴选择与 `n` 最不平行的坐标轴，避免叉积退化成零；
+- 所有速度最后都被 `maxLinearSpeed` / `maxAngularSpeed` 限制，避免异常冲量导致数值爆炸。
+
+这些保护不会让物理更“真实”，但会让引擎在极端输入、错误配置和长时间运行下仍然可预测。
+
+## 6.11 常见陷阱
+
+- **用增量做单边夹紧**：会让累积冲量收敛到错误值，应该夹“累积量”。
+- **忘记转动项**：旋转物体撞到墙时会错误地只按平移处理，接触点速度不对。
+- **相对速度方向写反**：`vB - vA` 还是 `vA - vB` 必须和法线 A→B 一致，否则“接近”会被当成“分开”。
+- **恢复系数每轮都取当前 `vn`**：会把反弹速度越算越小或越算越大，必须用接触初始速度。
+- **没有 slop**：静置物体会和浮点噪声打架，出现微抖。
+- **warm start 每子步都加**：相当于放大冲量，物体会被弹飞。
+- **relax 阶段仍带位置偏置**：会不断给系统注入分离速度。
+- **接触顺序不固定**：相同代码在不同运行中得到不同堆叠结果，破坏确定性。
+
+## 6.12 源码映射与测试
+
+- 接触准备与标量求解：`src/sim/physics3d/solverScalar.ts::prepareManifold`、`applyWarmStart`、`solveManifold`；
+- 向量版参考实现：`src/sim/physics3d/solver.ts`；
+- 主循环：`src/sim/physics3d/world.ts::step`、`collectManifolds`、`saveContactCache`；
+- 测试：`tests/physicsWorld.test.ts` 的弹性球、四箱堆叠、确定性；`tests/physicsGeometry.test.ts` 的流形。
+
+运行：
+
+```powershell
+node --test tests/physicsWorld.test.ts tests/physicsGeometry.test.ts
+```
+
+## 本章小结
+
+接触求解的核心是沿法线施加冲量：先算接触点相对速度，再算逆有效质量 `K`，它由线速度项和转动项组成；令目标法向速度等于 `-e×vn` 或穿透修正偏置，就能解出冲量 `J = (target - vn)/K`。接触是单边约束，累积冲量必须夹紧为非负。多个接触通过顺序冲量迭代求解，warm starting 用上一 tick 的冲量作为初值，slop + 软偏置 + relax 负责稳定地消除穿透。
+
+下一章加上切向摩擦、静止接触和睡眠，看看一个箱子为什么能稳稳停在另一个箱子上。
+
+## 练习
+
+1. 两个球 A、B 质量都是 1 kg，`vA = 3 m/s`，`vB = -1 m/s`，法线从 A 指向 B。分别求 `e = 0` 和 `e = 1` 的冲量。
+2. 如果 `mA = 2 kg`、`mB = 1 kg`，`vA = 2 m/s`、`vB = 0`、`e = 0`，手算碰撞后的共同速度和冲量。
+3. 写出 `K` 中的三个项，并解释每一项代表什么物理阻力。
+4. 为什么法向冲量要夹紧累积量而不是夹紧增量？举一个迭代超调的数值例子。
+5. 如果 `restitutionThreshold` 设为 0，静置的箱子会发生什么？如果设为 10，弹性球会怎样？
+6. 用自己的解释说明 `softBias`、`penetrationSlop` 和 relax 分别在解决什么问题。
+7. 为什么 warm starting 只在第一个子步应用一次？如果每个子步都应用，估计一下物体会被多推多少。
+
+## 小项目：一维顺序冲量求解器
+
+写一个只含 1D 圆形/球形粒子的最小求解器：
+
+1. 实现自由落体和简单的平面接触；
+2. 每 tick 收集接触，计算 `vn` 和 `K`；
+3. 加入 `e`、`restitutionThreshold`、单边累积夹紧；
+4. 先不用 warm start，观察一个球在地面上的抖动；
+5. 再加入 warm start 和 slop，比较 100 tick 内的高度误差；
+6. 把迭代次数从 1 改到 4、8、16，画一张“迭代次数 vs 残余穿透”的曲线。
+
+这个项目会把你从“看懂公式”推进到“真正理解每个参数为什么存在”。

@@ -1,34 +1,269 @@
-# 12 · 性能与零分配（P7 进行中）
+# 第 12 章 性能、内存与数据导向设计
 
-## 基准方法
+> **本章目标**
+> 理解物理引擎为什么特别在意分配、缓存和遍历顺序；读懂当前项目的对象池、标量求解器和基准方法；知道哪些优化已经做了、哪些还没有做，以及如何用数据而不是直觉做性能决策。
+>
+> **先修知识**
+> 第 3 章固定 tick、第 4–7 章宽相/窄相/求解器。
+>
+> **对应源码**
+> `src/sim/physics3d/pool.ts`、`solverScalar.ts`、`world.ts`、`scripts/bench-physics.mjs`
 
-`npm run bench:physics` 运行 `scripts/bench-physics.mjs`：1 个静态平面 + 4 个叠放盒 + 8 个球（共 13 体，关闭睡眠以保持热路径活跃），预热 300 tick 后测量 3000 tick，输出均值/p50/p95/p99、粗略堆变化与状态哈希校验值。
+## 12.1 为什么物理引擎的性能问题很特别
 
-当前参考结果（本机 Node 24）：
+一个 60 FPS 的游戏，每帧只有约 `16.67 ms`。物理通常不应该吃掉全部预算，因为还要渲染、动画、AI、输入和网络。对小型战斗场景，物理预算往往在 `1–2 ms` 以内；如果超过，帧率就会掉。
+
+物理引擎的性能问题有三个特点：
+
+1. **热路径重复次数多**：一个 tick 有 4 个子步、4 次迭代，每个接触点每轮都要算。一次不必要的对象分配会被放大成每帧几百次。
+2. **数据量大且互相引用**：宽相、接触流形、刚体、求解器之间频繁访问。缓存不友好会让同样数量的运算慢很多。
+3. **垃圾回收会制造尖峰**：即使平均分配不多，一次 GC 也可能造成几毫秒的卡顿，玩家会感觉到“顿一下”。
+
+Millington 的书在最后一部分讨论稳定性与优化，核心思想也是：**先保证正确和稳定，再用测量找出真正的瓶颈，而不是凭感觉微优化。**
+
+## 12.2 先测量，再优化
+
+### 12.2.1 基准脚本
+
+项目提供：
+
+```powershell
+npm run bench:physics
+```
+
+它运行 `scripts/bench-physics.mjs`，场景是：
+
+- 1 个静态平面；
+- 4 个叠放盒子；
+- 8 个球；
+- 共 13 个刚体，关闭睡眠以保持热路径活跃；
+- 预热 300 tick 后测量 3000 tick。
+
+输出包括：
 
 ```text
-bodies=13, ticks=3000, mean≈0.13ms, p50≈0.11ms, p95≈0.24ms, p99≈0.38ms
+mean / p50 / p95 / p99 每 tick 耗时
+awake / broadphasePairs / manifolds / contacts / substeps
+粗略堆变化 heapDeltaKB
+状态哈希校验值
+```
+
+参考结果（本机 Node 24，具体数值随机器变化）：
+
+```text
+bodies=13, ticks=3000, mean≈0.13ms, p50≈0.11ms, p95≈0.23ms, p99≈0.38ms
 awake=12, broadphasePairs=12, manifolds=12, contacts=24, substeps=4
 ```
 
-`heapDeltaKB` 受 V8 GC 时机影响较大，只能作为粗指标，不能当作精确分配计数；后续接入分配计数器/`--trace-gc` 才能断言零分配。
+不要只看 `mean`。如果 `p99` 很高，说明偶尔出现 GC 或某个特殊帧；如果 `contacts` 数量异常，先检查是不是几何/睡眠逻辑出问题，而不是先怪求解器。
 
-## 已做的优化
+`heapDeltaKB` 受 V8 GC 时机影响很大，只能作为粗指标。更精确的做法是接入分配计数器，或使用 `node --trace-gc` 观察 GC 频率；当前基准没有把“零分配”做成断言。
 
-1. `stateHash` 复用 `hashScratch` 数组，避免每 tick 创建状态数组。
-2. tick 起始位置改用按 body id 索引的 `tickStartX/Y/Z` 数组，`refreshBroadphase` 复用 `tickDisp` 对象，不再每体创建位移对象。
-3. 宽相候选对改用可复用 `pairSeen: Set<number>` + `pairKeys: number[]`，去掉每 tick 的 `Map<number, CandidatePair>` 与 `CandidatePair` 对象；候选对按 key 排序后解码出 `aId/bId`。
-4. 物理世界、道具障碍与发射弹体均为固定容量/对象池，避免运行时扩容。
-5. 求解热路径标量化的第一版：新增 `src/sim/physics3d/solverScalar.ts`，每 tick `prepareManifold` 预计算 `rA/rB`、法向/两切向有效质量与 soft bias，求解与 warm start 循环改为纯标量四元数旋转与冲量施加；`solveManifold` 不再创建切线基、相对速度向量或冲量向量，基准 mean 从约 0.21ms 降到约 0.13ms、p95 从约 0.31ms 降到约 0.24ms（同机 Node 24）。
-6. 接触点对象池：新增 `src/sim/physics3d/pool.ts`，`beginContactPoolTick()` 每轮复用 `ContactPoint` 对象，`world.collectManifolds` 直接使用窄相返回的接触数组而不再逐点 `{...point}` 复制，并复用 `this.manifolds` 流形数组（`out.length=0`）；`CapsuleController` 每次候选扫描前同步重置池。基准保持 mean≈0.13ms、p95≈0.23ms，状态哈希不变。
-7. 接触池稳定性测试：连续运行 3 箱 + 平面，断言预热后继续 60 tick 的 `contactPoolSize()` 不再增长。
-8. `ContactManifold` 对象池：`PhysicsWorld` 复用流形对象与 `manifolds` 数组，`manifoldPoolSize()` 在预热后保持稳定；测试同时断言接触点池与流形池容量不增长。
+### 12.2.2 为什么基准不放进 `npm run check`
 
-## 尚未完成
+基准结果依赖机器负载、Node 版本和 CPU 频率。放进 CI 的强制门槛会导致“同一份代码今天过、明天不过”。当前做法是把基准作为独立工具，功能正确性由单元测试和 `npm run check` 保证。
 
-- `narrowphase.ts` 仍每接触返回小数组/结果对象（`ContactPoint` 已池化、`ContactManifold` 已池化），`collectManifolds` 的 `relativeVelocity` 与 `query` 回调闭包仍每 tick 存在。下一步是把结果对象/单点数组也池化，并引入分配计数器断言。
-- `bench:physics` 目前未纳入 `npm run check`（耗时基准独立运行），P7 后续增加“无分配”断言测试。
+## 12.3 当前已经做过的优化
 
-## 参考
+### 12.3.1 复用哈希与 tick 起始数组
 
-[PhysicsEngineSpec.md](../PhysicsEngineSpec.md) 第 9 节、[Jolt GDC 2022](https://gdcvault.com/play/1027560/Architecting-Jolt-Physics-for-Horizon)、[Box2D v3](https://github.com/erincatto/box2d)。
+`stateHash()` 把要哈希的数放进复用的 `hashScratch` 数组，而不是每 tick 创建一个新数组。
+
+每个 tick 开始时，刚体的起始位置记录在按 id 索引的 `tickStartX/Y/Z` 数组中；宽相刷新时，位移写进复用的 `tickDisp[id]` 对象，而不是每个刚体 `new {x,y,z}`。
+
+这些改动单个看起来很小，但每 tick 乘以刚体数量，再乘以 60 帧，就是可观的 GC 压力。
+
+### 12.3.2 候选对去重与排序
+
+宽相收集候选对时，使用复用的：
+
+```text
+pairSeen: Set<number>
+pairKeys: number[]
+```
+
+每个候选对先统一成 `(minId, maxId)`，用 `combinePairKey` 编码为一个整数。`Set` 去重，`pairKeys` 排序，之后直接从整数 key 解码 `aId`、`bId`。
+
+早期版本每 tick 创建 `Map<number, CandidatePair>` 和大量 `CandidatePair` 对象；改成整数集合后，既减少了分配，也让排序和确定性更简单。
+
+### 12.3.3 接触点对象池
+
+`pool.ts` 维护一个 `ContactPoint` 对象池：
+
+```text
+beginContactPoolTick()  每轮收集开始时重置使用计数
+acquireContactPoint()   复用旧对象或创建新对象
+contactPoolSize()       观察池是否稳定
+```
+
+窄相不再每 tick 创建成百上千个接触点对象，而是从池里取。连续运行 3 箱 + 平面时，预热后 `contactPoolSize()` 不再增长，说明接触点对象被稳定复用。
+
+### 12.3.4 接触流形对象池
+
+`PhysicsWorld` 复用 `ContactManifold` 对象和 `this.manifolds` 数组。每轮收集时先把数组 `length = 0`，再按需从 `manifoldPool` 取对象填入 bodyA、bodyB、normal、points。
+
+流形池的容量在预热后也保持稳定。这样宽相/窄相产生的“连接关系”不会每 tick 重新分配。
+
+### 12.3.5 标量求解器
+
+这是目前收益最大的一项优化。
+
+向量版 `solver.ts` 在每次迭代中会创建 `Vec3` 来表示切线基、相对速度、冲量、`r × n` 等。虽然代码直观，但每个接触点每轮迭代都分配对象，4 子步 × 4 迭代 × 多个接触点，很快就会产生大量短命对象。
+
+`solverScalar.ts` 做了两件事：
+
+1. **`prepareManifold` 每个 tick 只算一次**：预计算 `rAx/rAy/rAz`、`rBx/rBy/rBz`、法向/两个切向的 `normalMass/tangentMass`、`softBias`；
+2. **求解循环纯标量**：用模块级变量 `rx/ry/rz`、`relX/relY/relZ` 等作为 scratch，不创建向量对象；`applyImpulseScalar` 直接更新 `body.linearVelocity.x/y/z` 和 `angularVelocity` 分量。
+
+四元数旋转也展开成标量公式，避免每次调用 `quatRotateVec3` 产生新对象。
+
+实测（同机 Node 24）平均耗时从约 `0.21 ms` 降到 `0.13 ms`，p95 从约 `0.31 ms` 降到 `0.24 ms`。这说明在物理热路径里，“少分配”往往比“少算几个乘法”更重要。
+
+### 12.3.6 固定容量
+
+物理世界默认最大 128 个刚体、256 个流形、1024 个接触点；弹体默认 32；碎片默认 192。容量有上限，超过时要么抛错、要么返回 `null`、要么覆盖最旧对象，而不是静默无限扩容。
+
+固定容量让内存可预测，也强迫调用方思考“这个场景最多有多少对象”。
+
+## 12.4 还没完成的优化
+
+严格零分配还没有做到。剩余来源主要有：
+
+- `narrowphase.ts` 中不少分支会返回新的 `ContactPoint[]` 小数组或结果对象；接触点本身已经池化，但数组和部分中间对象还会分配；
+- `collectManifolds` 中的 `relativeVelocity`、`query` 回调闭包每 tick 仍会创建；
+- `getActive()` 之类查询接口会 `filter` 出新数组，不过它们不在物理主循环里；
+- `broadphase.ts` 的 `nodeAabb` 在某些路径会创建临时对象。
+
+后续优化方向是：
+
+1. 把窄相结果也做成固定对象池/结构体数组；
+2. 把每 tick 的闭包提取为成员方法或内联循环；
+3. 接入分配计数器，给热路径加“稳态零分配”断言；
+4. 用 `--trace-gc` 和 CPU profiler 确认优化是否真的降低了 p99 和 GC 次数。
+
+注意：不要在没有测量的情况下把所有代码都改成标量。标量代码可读性更差，只有在 profiler 证明热点时才值得。
+
+## 12.5 数据导向设计
+
+### 12.5.1 什么是数据导向
+
+传统面向对象喜欢把“一个刚体的所有东西”放在一个对象里，再通过引用互相访问。数据导向设计（DOD）关心的是**数据在内存里怎么排、循环怎么访问**：
+
+- 热数据放一起，冷数据放别处；
+- 用整数 id 和数组索引代替对象引用；
+- 用固定容量和顺序遍历提高可预测性；
+- 让批量运算的循环尽量简单、分支少、缓存命中高。
+
+物理引擎特别适合数据导向，因为每 tick 要对所有刚体、所有接触做相同操作。
+
+### 12.5.2 AoS 与 SoA
+
+两种常见布局：
+
+```text
+AoS（Array of Structs）：
+  bodies = [ {x,y,z,vx,vy,vz,...}, {x,y,z,vx,vy,vz,...}, ... ]
+
+SoA（Struct of Arrays）：
+  posX = [x0, x1, ...]
+  posY = [y0, y1, ...]
+  velX = [vx0, vx1, ...]
+```
+
+SoA 在 C/C++/SIMD 场景下通常更容易批量处理；JavaScript 里对象数组也能被引擎优化，但频繁创建/销毁对象会触发 GC。当前 KCD 采用折中：
+
+- `bodies` 是按 id 索引的对象数组，便于阅读和调试；
+- 高频 scratch 用预先分配的数组和标量模块变量；
+- 接触点、流形、弹体、碎片都有对象池；
+- 候选对用整数 key 数组而不是对象数组。
+
+这不是“最极端”的 DOD，但对当前项目规模和 TypeScript 代码可读性是合理平衡。
+
+### 12.5.3 热路径与冷路径
+
+热路径是每个 tick 都跑、每个物体都跑、每个接触都跑的代码：宽相查询、窄相、积分、准备流形、求解迭代、刷新 AABB。
+
+冷路径是初始化、调试、查询、创建/销毁、测试辅助：`createBody`、`getBodies`、`rayCast`（非每帧大量调用时）、序列化。
+
+优化时优先看热路径；冷路径可以为了可读性牺牲一点性能。比如 `getBodies()` 每次 `filter` 出新数组是可以接受的，因为角色控制器/调试调用频率低；但求解循环里绝不能这么写。
+
+## 12.6 算法成本与参数成本
+
+物理成本大致由四部分组成：
+
+```text
+宽相查询 + 窄相接触生成 + 求解迭代 + 积分/AABB/睡眠
+```
+
+各项的复杂度：
+
+| 阶段 | 典型复杂度 | 主要旋钮 |
+| --- | --- | --- |
+| 宽相建树/查询 | 期望 `O(N log N + k)` | 胖 AABB margin、场景规模 |
+| 窄相 | 每个候选 `O(1)` 到 `O(iter)`（GJK/胶囊-盒） | 形状类型、候选数量 |
+| 求解器 | `O(substeps × iterations × contacts)` | `substepCount`、`solverIterations` |
+| 积分/刷新 AABB | `O(N)` | 活跃刚体数量、睡眠 |
+
+粗算一下：13 个刚体、12 个活跃体、24 个接触点、4 子步 × 4 次迭代 ≈ 每 tick 数千次接触点求解。这就是为什么求解循环里一次对象分配会被放大得很明显。
+
+## 12.7 性能优化清单
+
+按优先级排序，建议这样做：
+
+1. **先减少工作量**：让不该醒的物体睡眠，减少活跃刚体；用宽相剔除远距离物体；用简单形状代替复杂凸包。
+2. **再减少分配**：池化热点对象，避免在循环里 `new` 数组/对象/闭包。
+3. **再优化内存布局**：把热数据按 id 放数组，避免指针追逐；必要时做 SoA。
+4. **再调参数**：在稳定性和 CPU 之间平衡 `substeps`/`iterations`。
+5. **最后才考虑底层优化**：SIMD、WASM、Worker 多线程、GPU。它们收益大但复杂度和确定性风险也大。
+
+特别提醒：增加 `substepCount` 和 `solverIterations` 是最容易的“提高稳定性”方法，但它们都是成倍增加成本。先把其他 bug 解决，再考虑增加迭代。
+
+## 12.8 多线程、SIMD 与 GPU 的位置
+
+商业引擎（Jolt、Box2D v3、Rapier 等）会使用岛屿并行、SIMD 批次、图着色来并行求解不相交的接触岛，甚至在 GPU 上跑大规模粒子/软体。KCD 当前没有使用这些技术，原因是：
+
+- 场景规模小，单线程已经远低于 1 ms；
+- JavaScript 主线程 Workers 有通信和确定性成本；
+- 跨线程/跨平台浮点求和顺序会破坏 D1/D2；
+- 当前学习重点是“把基础链路讲清楚、写正确”。
+
+这不代表多线程和 SIMD 不重要。读完本书后，可以沿着 Jolt GDC 2022、Box2D v3 的图着色、Rapier 的确定性文档继续学习。
+
+## 12.9 源码映射与测试
+
+- 对象池：`src/sim/physics3d/pool.ts`；
+- 标量求解：`src/sim/physics3d/solverScalar.ts`；
+- 世界复用：`src/sim/physics3d/world.ts`；
+- 基准：`scripts/bench-physics.mjs`；
+- 接触池/流形池稳定性测试：`tests/physicsWorld.test.ts`。
+
+运行：
+
+```powershell
+npm run bench:physics
+node --test tests/physicsWorld.test.ts
+```
+
+## 本章小结
+
+物理性能的关键是“先测量、再减少工作量、再减少分配、最后再做底层优化”。KCD 已经做了对象池、标量求解、候选对整数化、状态哈希 scratch 复用和固定容量，但还没有完全消除窄相小数组/闭包分配，也没有 SIMD/多线程。数据导向设计不是把代码写得难读，而是让热路径的数据访问和分配都可预测。
+
+下一章我们换一条技术路线：不通过速度冲量，而是通过位置约束来模拟柔性和刚性连接，也就是 XPBD。
+
+## 练习
+
+1. 13 个物体、每 tick 4 子步、4 次迭代、24 个接触点，粗略估算每 tick 接触求解次数。
+2. 为什么 `heapDeltaKB` 不能当作精确分配计数？你会用什么工具测量分配？
+3. 解释 AoS 和 SoA 的区别。它们各自适合什么访问模式？
+4. 为什么标量求解器比向量版快？请从“对象分配”和“预计算”两个角度回答。
+5. 如果 `p99` 很高但 `mean` 很低，可能是什么原因？如何排查？
+6. 为什么当前不把物理放进 Web Worker？从延迟、确定性和复杂度三个角度分析。
+7. 选出三个你认为最值得继续优化的热点，并给出测量方案。
+
+## 小项目：给物理热路径加分配观察
+
+1. 用 `node --trace-gc` 运行 `bench:physics`，观察 GC 频率和停顿；
+2. 在 `collectManifolds`、`narrowphase` 和 `solveManifold` 外围加计数或使用 `--prof`，找出分配最多的函数；
+3. 尝试把 `collectManifolds` 里的回调闭包改成类成员方法，比较分配和 p95；
+4. 记录修改前后的 `mean/p95/p99` 和状态哈希，确认优化没有改变物理结果；
+5. 写一份不超过一页的性能报告：问题、证据、改动、收益、风险。

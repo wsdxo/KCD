@@ -1,42 +1,298 @@
-# 11 · 视觉物理：碎片、尘土、Verlet 链与简化布娃娃
+# 第 11 章 视觉物理：碎片、Verlet 与简化布娃娃
 
-## 边界
+> **本章目标**
+> 理解“权威物理”和“视觉物理”为什么要分开；掌握事件驱动碎片系统、确定性随机种子、半隐式重力/落地反弹、Verlet 位置积分和距离约束；知道当前视觉布娃娃的真实状态。
+>
+> **先修知识**
+> 第 2 章半隐式欧拉、第 3 章确定性、第 10 章战斗事件。
+>
+> **对应源码**
+> `src/sim/visualPhysics.ts`、`src/client/effects.ts`、`src/client/combatFeedback.ts`、`src/client/combatSession.ts`
 
-视觉物理只消费 `SimEvent`，不参与权威战斗：不改变 `CombatSim` 位置/HP/随机结果。所有随机性由事件携带的 `visualSeed` 或 `propId+tick` 派生，重复播放同一事件得到相同碎片轨迹。
+## 11.1 为什么视觉物理不改权威状态
 
-## 碎片系统（`src/sim/visualPhysics.ts`）
+一个木箱被打碎时，玩家希望看到：
 
-`FragmentSystem`：
+- 木片向四周飞散、旋转、落地弹跳；
+- 地面扬起一圈尘土；
+- 轻微镜头震动和伤害数字；
+- 也许还有碎片碰撞地面的声音。
 
-- 固定容量（默认 192）；新碎片优先复用死亡槽位，容量满时覆盖最旧碎片。
-- `spawnBurst(origin, seed, opts)` 用 `mulberry32(seed)` 生成位置扰动、径向速度、向上初速、尺寸、三轴自转与寿命，默认 12 片。
-- 每步半隐式重力积分，落到 `y = half.y` 时反弹并衰减：`vy = -vy*0.35`，水平速度 `*0.72`，自转 `*0.55`；`age >= life` 后回收。
-- `CombatFX.propBurst(pos, kind, seed)` 用共享 `BoxGeometry`/材质渲染碎片，同时在 `update` 中回收已死亡网格；另生成尘土环与土黄色微尘粒子。
+如果这些全部由权威 `PhysicsWorld` 模拟，会带来三个问题：
 
-## 尘土与碎片触发
+1. 每个碎片都是刚体，宽相、窄相和求解成本会迅速上升；
+2. 碎片可能反过来撞到角色或道具，改变战斗结果；
+3. 客户端看到的碎片如果参与了联机判定，服务器和客户端很难保持一致。
 
-`CombatSim` 的 `prop.destroyed` 事件新增 `kind`、`visualSeed`（由 `DestructibleSpec` 提供，不参与权威计算）。`combatFeedback` 收到事件后调用 `fx.propBurst(...)`，形成：
-
-1. 木箱/木桶碎片（`FragmentSystem` 确定性弹道）；
-2. 地面扩散尘土环（`CombatFX.spawnRing`）；
-3. 土黄色微尘（`CombatFX.spawnSparks`）。
-
-## Verlet 链与简化布娃娃
-
-`stepVerlet(nodes, links, dt, opts)` 是纯位置型积分器：
+所以 KCD 把视觉物理放在客户端或纯表现模块，只消费权威事件：
 
 ```text
-predict: x_new = x + damping*(x - x_prev) + g*dt²
-for each link (a,b,rest):
-  diff = (|b-a| - rest) / |b-a|
-  fixed 节点权重 0，其余按 1/w 分配修正
-ground: y >= groundY + radius
+CombatSim 发出 prop.destroyed（携带位置、类型、visualSeed）
+        │
+        ▼
+客户端 combatFeedback / CombatFX
+        │
+        ├──> FragmentSystem：碎片弹道
+        ├──> 尘土环与微尘粒子
+        ├──> 声音、镜头震动、伤害数字
+        └──> Three.js 网格回收
 ```
 
-用于披风/旗绳/锁链（锚定节点 `fixed=true`）与简化布娃娃（多连杆 + 根节点固定或跟随角色）。当前客户端布娃娃仍使用程序化倒地动画，`stepVerlet` 已作为后续替换/调试接口并通过长度保持测试。
+视觉层可以便宜、可以夸张，但**不能写回 `CombatSim` 或 `PhysicsWorld`**。这条边界保证了联机、回放和测试的确定性。
 
-## 代码与测试
+## 11.2 确定性随机：同样的种子，同样的碎片
 
-- 实现：`src/sim/visualPhysics.ts`、`src/client/effects.ts`、`src/client/combatFeedback.ts`。
-- 测试：`tests/visualPhysics.test.ts` 4 项（碎片确定性、重力/落地/寿命/容量、Verlet 链、简化布娃娃）。
-- 参考：`docs/PhysicsEngineSpec.md` 第 7 节；`PhysicsReferences.md` XPBD/Position Based Dynamics 条目。
+视觉碎片需要随机感，但物理权威不能依赖 `Math.random()`。做法是让事件携带一个 `visualSeed`，视觉系统用确定性伪随机数生成器（PRNG）展开。
+
+KCD 使用 `mulberry32`：
+
+```ts
+function mulberry32(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+```
+
+它接收一个 32 位整数种子，每次调用返回 `[0, 1)` 的浮点数。同一个种子得到同一个序列，不依赖时间、平台或 `Math.random`。
+
+在 KCD 里，道具的 `visualSeed` 来自 `DestructibleSpec`，例如训练场的木箱是 11、木桶是 23。重复播放同一事件，碎片轨迹相同；不同木箱用不同种子，看起来又有变化。
+
+> **停下来想一想**
+> 如果视觉随机数来自 `Math.random()`，同一场战斗回放时碎片会完全不同。虽然不影响胜负，但会让回放“跳戏”，也难以复现视觉 bug。固定种子把“随机感”变成了可重复的确定性效果。
+
+## 11.3 碎片系统
+
+### 11.3.1 数据与容量
+
+`FragmentSystem` 默认容量 192。每个碎片保存：
+
+```text
+id
+pos, vel       位置和线速度
+half           半尺寸（碰撞地面时使用 y 分量）
+angle, spin    欧拉角与角速度（只用于视觉旋转）
+age, life      生命与寿命
+alive          是否存活
+```
+
+碎片优先复用 `alive = false` 的槽位；如果容量已满，就覆盖 `age` 最大的旧碎片。这样快节奏战斗不会因为碎片无限增长而爆内存。
+
+### 11.3.2 生成一次爆发
+
+`spawnBurst(origin, seed, opts)` 的默认参数：
+
+```text
+count     = 12
+speed     = 3.2
+up        = 2.4
+spread    = 0.35
+halfSize  = 0.14
+life      = 2.2
+```
+
+对每个碎片，用 `mulberry32(seed)` 连续抽取：
+
+- 水平角 `angle = rng() × 2π`；
+- 径向速度 `speed × (0.35 + rng()×0.8)`；
+- 向上初速 `clamp(up×(0.45+rng()×0.8) + (rng()-0.5), 0.2, up×1.6)`；
+- 初始位置在 `origin` 附近按 `spread` 抖动，并保证不低于碎片半高；
+- 三轴尺寸和初始角度；
+- 自转速度 `spin = ((rng()-0.5)×9, (rng()-0.5)×7, (rng()-0.5)×9)`；
+- 寿命 `life × (0.7 + rng()×0.5)`。
+
+这些范围是为了“看起来自然”手工调的，不是物理定律。木箱碎片通常是细长条，所以 `half.z` 的随机范围比 `half.y` 大。
+
+### 11.3.3 每步积分与落地
+
+`step(dt)` 对每个存活碎片：
+
+```text
+vel.y -= 9.81 × dt
+pos   += vel × dt
+angle += spin × dt
+
+如果 pos.y <= half.y 且 vel.y < 0：
+    pos.y = half.y
+    vel.y = -vel.y × 0.35
+    vel.x *= 0.72
+    vel.z *= 0.72
+    spin.x *= 0.55
+    spin.y *= 0.55
+    spin.z *= 0.55
+
+age += dt
+如果 age >= life：
+    alive = false
+```
+
+这是最便宜的重力 + 地面平面模型：
+
+- 每个碎片只和自己最简单的“地面高度 `half.y`”碰撞；
+- 反弹一次后能量衰减，很快停住；
+- 摩擦只通过水平速度乘 0.72 近似；
+- 没有碎片之间的碰撞，也没有和角色、墙的碰撞。
+
+为什么不做完整刚体？因为碎片数量多、寿命短、玩家不会盯着单片木屑看；把它们做成完整刚体，成本远高于收益。视觉物理的目标是“便宜且看起来对”，不是“每一片都遵守完整接触求解”。
+
+## 11.4 碎片、尘土与网格回收
+
+`CombatFX.propBurst(pos, kind, seed)` 在收到 `prop.destroyed` 时做三件事：
+
+1. 调用 `FragmentSystem.spawnBurst` 生成木片/铁片；
+2. 在地面生成一个向外扩散的尘土环；
+3. 生成少量土黄色微尘粒子。
+
+渲染层使用共享的 `BoxGeometry` 和材质池，每个碎片对应一个 Three.js 网格。`update` 时同步碎片的位置、角度和可见性，死亡后把网格回收，不在每帧新建几何体和材质。
+
+这样“物理数据”和“渲染对象”是分开的：`FragmentSystem` 只维护数字，客户端决定怎么画、画成什么材质。
+
+## 11.5 Verlet：不需要显式速度的位置积分
+
+### 11.5.1 基本思想
+
+Verlet 积分用当前位置和上一位置来推算下一位置：
+
+```text
+v ≈ (x_current - x_prev) / dt
+x_next = x_current + damping × (x_current - x_prev) + g × dt²
+```
+
+它不显式保存速度，但速度可以从位置差恢复。对布料、链条、绳子、简化布娃娃这类“位置约束很多、速度约束很少”的对象，Verlet 非常合适：
+
+- 每步只需要保存两个位置向量；
+- 约束可以直接通过移动位置来满足；
+- 阻尼可以写成对位置差的缩放；
+- 不会因为速度显式更新出现奇怪的漂移。
+
+### 11.5.2 `stepVerlet` 的实现
+
+`visualPhysics.ts::stepVerlet` 接收：
+
+```text
+nodes: { pos, prev, fixed?, radius? }[]
+links: { a, b, rest }[]
+dt
+options: gravity = -9.81, damping = 0.98, iterations = 3, groundY = 0
+```
+
+第一步，预测位置：
+
+```text
+对每个非固定节点：
+    vx = (pos.x - prev.x) × damping
+    vy = (pos.y - prev.y) × damping
+    vz = (pos.z - prev.z) × damping
+    prev = pos
+    pos.x += vx
+    pos.y += vy + gravity × dt²
+    pos.z += vz
+```
+
+固定节点不移动，只把 `prev` 设为当前 `pos`，这样它不会积累“速度差”。
+
+第二步，迭代投影距离约束：
+
+```text
+for iter in 0..iterations-1:
+  for each link (a, b, rest):
+    d = b.pos - a.pos
+    len = |d|
+    如果 len 太小：跳过
+    wa = a.fixed ? 0 : 1
+    wb = b.fixed ? 0 : 1
+    w  = wa + wb
+    如果 w == 0：跳过
+    diff = (len - rest) / len × (1 / w)
+    a.pos += d × diff × wa
+    b.pos -= d × diff × wb
+```
+
+第三步，处理地面：
+
+```text
+对每个非固定节点：
+  如果 pos.y < groundY + radius：
+      pos.y = groundY + radius
+```
+
+### 11.5.3 约束投影的直觉
+
+如果一条连杆当前长度是 `len`，静止长度是 `rest`，那么误差是：
+
+```text
+C = len - rest
+```
+
+要让长度回到 `rest`，两个端点需要沿连线方向相对移动 `C`。如果双方权重都是 1，就各移动 `C/2`；如果一端固定（权重 0），移动的那一端就要移动全部 `C`。
+
+公式里的 `(len - rest) / len` 是把位移换算到单位方向上的比例；乘 `1/w` 是按权重分配。因为同时存在多条连杆，移动一个节点会破坏其他连杆的长度，所以需要 `iterations = 3` 轮反复投影。
+
+### 11.5.4 适用场景
+
+`stepVerlet` 目前用于或预留用于：
+
+- 披风、旗帜、绳索、锁链：一端固定，其余节点靠距离约束连接；
+- 简化布娃娃：多个连杆组成身体，根节点固定或跟随角色；
+- 未来软体附件：用距离约束网络近似软体。
+
+它的成本低、稳定性好，但精度和物理正确性不如完整约束求解器。它不处理弯曲阻力、扭转、连杆间的自碰撞，也不适合需要精确冲量传递的玩法物体。
+
+## 11.6 简化布娃娃的真实状态
+
+项目里有一个容易误解的地方：客户端角色倒地仍然主要使用程序化动画；`stepVerlet` 已经实现了多连杆布娃娃和长度保持测试，但还没有替换掉角色倒地的动画逻辑。
+
+这属于“接口和实验先到位，表现接入留待后续”的状态。文档和书里必须如实区分：
+
+- 已实现：`stepVerlet` 的节点、连杆、固定点、地面约束和测试；
+- 未实现：完整的关节限位、碰撞胶囊、肌肉马达、倒地姿态驱动；
+- 当前客户端表现：程序化倒地动画；
+- 未来方向：用 `stepVerlet` 或多刚体关节驱动布娃娃，并只作为视觉层。
+
+## 11.7 视觉物理的边界
+
+- 碎片只与地面 `y = half.y` 碰撞，不与墙、角色或彼此碰撞；
+- 碎片旋转是视觉自转，不参与惯量或碰撞；
+- Verlet 只做距离约束和地面，不做弯曲、扭转、自碰撞；
+- 布娃娃尚未接入实际角色表现；
+- 视觉随机性虽然确定，但不保证与服务器帧率同步；它只消费服务器事件携带的种子。
+
+## 11.8 源码映射与测试
+
+- 碎片与 Verlet：`src/sim/visualPhysics.ts`；
+- 效果与网格回收：`src/client/effects.ts`、`src/client/combatFeedback.ts`；
+- 测试：`tests/visualPhysics.test.ts` 覆盖碎片种子确定性、重力/落地/寿命/容量、Verlet 链长保持、简化布娃娃。
+
+运行：
+
+```powershell
+node --test tests/visualPhysics.test.ts
+```
+
+## 本章小结
+
+视觉物理只消费权威事件，不反写战斗状态。碎片系统用事件携带的种子和 `mulberry32` 生成确定性碎片，再用半隐式重力和简单地面反弹驱动；Verlet 用位置差分代替显式速度，通过迭代投影距离约束保持链长。它们的目标是便宜、稳定、可重复地产生视觉效果，而不是替代主物理世界。
+
+下一章把整个引擎放回工程视角：对象池、标量求解、基准测试、堆分配和性能调优。
+
+## 练习
+
+1. 为什么视觉随机数不能直接用 `Math.random()`？这会影响权威战斗吗？会影响什么？
+2. 碎片落地时 `vy = -vy×0.35`、水平速度乘 0.72、自转乘 0.55，分别模拟什么？
+3. 如果碎片容量只有 10，而一次爆发生成 12 片，当前实现会怎样？你会怎么改策略？
+4. 写出 Verlet 的位置更新公式，并解释为什么不需要显式保存速度。
+5. 一条 1 米连杆，两端权重相同，当前长度 1.2 米。一次约束投影后两端各移动多少？
+6. 为什么布娃娃必须是纯视觉的？如果它反向影响角色位置，会带来哪些联机和玩法问题？
+
+## 小项目：做一个可复现的碎片爆发
+
+1. 用 `mulberry32(seed)` 生成 20 片碎片；
+2. 实现重力、落地反弹、寿命和容量回收；
+3. 把同一个 seed 跑两次，确认输出逐位一致；
+4. 换一个 seed，比较碎片分布是否明显不同；
+5. 给碎片加上简单的“撞墙消失”或“撞到角色停下来”，观察表现变化，并讨论为什么这类逻辑不应进入权威战斗判定。

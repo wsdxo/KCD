@@ -1,7 +1,7 @@
 # 物理引擎参考资料与阅读地图
 
-> 配套文档：[PhysicsEngineSpec.md](./PhysicsEngineSpec.md)。
-> 用途：为 `docs/physics/` 各章节与实现阶段（P0–P8）提供可直接核对的一手资料。
+> 配套文档：[PhysicsEngineSpec.md](./PhysicsEngineSpec.md)、[物理引擎教程总目录](./physics/README.md)。
+> 用途：为 `docs/physics/` 各章节与实现阶段（P0–P8）提供可直接核对的一手资料；教程的写法参考 Ian Millington《Game Physics Engine Development》英文第 2 版的渐进式结构，详见 [附录 C](./physics/17-references.md)。
 > 原则：优先官方源码、作者原文、GDC 官方页面与 DOI；中文文章只作辅助理解，不替代一手资料。
 
 ## 1. 先看什么：按角色的最短路径
